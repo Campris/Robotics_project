@@ -3,13 +3,13 @@ Controllo di ammettenza a INTEGRATORE PURO per ecografia robotica (Panda in copp
 
 Implementa la proposta (proposta_strategia_controllo_ammettenza.md):
     M_d * dv/dt + B_d * v = F_virt + (F_des_eff - F_meas)        con K_d -> 0 a contatto
-    B_d = 2 * sqrt(M_d * K_t)                                    K_t = rigidita' del TESSUTO nel punto
+    B_d = 2 * sqrt(M_d * K_HAT)                                  K_HAT = stima unica della rigidezza del tessuto
 Con K_d = 0 l'ammettenza e' un integratore puro della forza: a regime F_meas = F_des, errore nullo.
 
 CATENA DEI BLOCCHI (tutta a 1 kHz, un passo fisico = un aggiornamento):
   BLOCCO 0  Misura           F_meas (sensore) e distanza d della punta dalla pelle
   BLOCCO 1  Soglie di K_d    K_d(d, F_meas): alta lontano, scende vicino, si spegne a contatto
-  BLOCCO 2  Smorzamento      B_d = 2 sqrt(M_d K_t)     (smorzamento critico del solo tessuto)
+  BLOCCO 2  Smorzamento      B_d = 2 sqrt(M_d K_HAT)   (smorzamento critico del tessuto stimato)
   BLOCCO 3  Ammettenza       equazione sopra + integrazione di Eulero -> velocita' v_in (UNA integrazione)
   BLOCCO 4a Traiettoria      linea in XY lungo il busto (parte a contatto stabilizzato, si ferma se si perde il contatto)
   BLOCCO 4  Velocita'        v_in lungo la normale + velocita' tangente (feedforward + P) + P di orientamento -> v6 (6D)
@@ -24,7 +24,7 @@ import numpy as np
 import mujoco
 
 import panda_scene as ps
-from tissue import Tissue, min_jerk, min_jerk_dot
+from tissue import Tissue, K_TISSUE_MEAN, min_jerk, min_jerk_dot
 from ft_sensor import ATINanoSensor
 
 
@@ -41,7 +41,8 @@ class AdmittanceParams:
     F_GATE1: float = 2.0           # [N] soglia di forza sopra cui K_d e' spento del tutto
 
     M_D: float = 0.05              # massa virtuale [kg]
-    B_INCLUDE_KD: bool = False     # False: B_d = 2 sqrt(M K_t) (proposta) | True: 2 sqrt(M (K_t + K_d)) anche in avvicinamento
+    K_HAT: float = K_TISSUE_MEAN   # stima unica della rigidezza del tessuto [N/m] (letteratura, vedi tissue.py)
+    B_INCLUDE_KD: bool = False     # False: B_d = 2 sqrt(M K_HAT) (proposta) | True: 2 sqrt(M (K_HAT + K_d)) anche in avvicinamento
     B_MIN: float = 1.0             # [Ns/m] limite inferiore di sicurezza
 
     INTEGRATOR: str = "implicit"   # "explicit" | "implicit" (Eulero esplicito o implicito sul termine di smorzamento)
@@ -117,11 +118,6 @@ class StiffnessSchedule:
         if F_meas > p.F_GATE1:
             return p.V_CONTACT
         return p.V_TOUCH + (p.V_CRUISE - p.V_TOUCH) * self.s_a(d)
-
-
-def tissue_stiffness(tissue, x, y):
-    """K_t [N/m] del tessuto nel punto (x, y): il valore k_eq della mappa di rigidezza."""
-    return float(tissue.stiff(x, y))
 
 
 def critical_damping(M_d, K, B_min=0.0):
@@ -305,13 +301,10 @@ class AdmittanceSim:
         rho = self.schedule.rho(dist, F_meas)
         F_des_eff = rho * p.F_DES
 
-        # Smorzamento critico B_d = 2 sqrt(M_d K_t). Qui K_t e' la rigidezza VERA del tessuto nel punto (x, y),
-        # nota solo in simulazione. Nella fase successiva (SAC) K_t verra' sostituita da una stima unica e
-        # costante K_hat, come sul robot reale: B_nom = 2 sqrt(M_d K_hat) si calcola una volta sola e l'agente
-        # SAC lo modula di +-20 % per compensare l'errore della stima; lo stesso agente somma una forza
-        # correttiva all'ingresso dell'ammettenza (con saturazione sulla somma delle forze).
-        K_t = tissue_stiffness(self.tissue, pos[0], pos[1])
-        B_d = critical_damping(p.M_D, K_t + (K_d if p.B_INCLUDE_KD else 0.0), p.B_MIN)
+        # Smorzamento critico B_d = 2 sqrt(M_d K_HAT) con la stima unica K_HAT, come sul robot reale: la rigidezza
+        # vera del tessuto (hc.k_eq, randomizzata per episodio) NON e' nota al controllore. L'agente SAC modulera'
+        # B_d di +-20 % per compensare l'errore di stima e sommera' una forza correttiva all'ingresso dell'ammettenza.
+        B_d = critical_damping(p.M_D, p.K_HAT + (K_d if p.B_INCLUDE_KD else 0.0), p.B_MIN)
 
         goal = self.target(t)
         if p.SCAN_ENABLE:
@@ -350,7 +343,7 @@ class AdmittanceSim:
         for k, val in (("t", t), ("fn", hc.fn), ("fmeas", F_meas), ("delta", max(hc.delta, 0.0)),
                        ("ncontact", hc.fn > 1e-3), ("zs", hc.zs), ("ztip", pos[2]), ("x", pos[0]), ("y", pos[1]),
                        ("tau", np.abs(d.ctrl).max()), ("ft_saturated", self.ft.saturated),
-                       ("Kd", K_d), ("Bd", B_d), ("Kt", K_t), ("v_in", v_in), ("v_lim", v_lim), ("dist", dist),
+                       ("Kd", K_d), ("Bd", B_d), ("Kt", hc.k_eq), ("v_in", v_in), ("v_lim", v_lim), ("dist", dist),
                        ("Fdes_eff", F_des_eff), ("F_virt", F_virt), ("x_ref", goal[0]), ("y_ref", goal[1]),
                        ("z_ref", goal[2]), ("scan_s", scan_s), ("exy", np.hypot(*e_xy))):
             self.log[k].append(float(val))

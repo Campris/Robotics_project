@@ -42,28 +42,13 @@ class TorsoGeometry:
         return self.z_base + self.H * np.sqrt(1.0 - r**2) * (1.0 + self.taper * x)
 
 
-@dataclass
-class StiffnessMap:
-    """
-    Rigidita' k_eq(x, y) [N/m] del tessuto, mappata punto per punto: e' la K_t del controllore e, convertita
-    in k di Hunt-Crossley (pendenza dF/d(delta) = k_eq a delta_ref), la rigidita' del contatto. Torace (x < x_tr):
-    piu' rigido, con costole e sterno. Addome (x > x_tr): morbido. Tutto liscio, senza gradini.
-    """
-    k_abdomen: float = 500.0   # [N/m] addome
-    k_chest: float = 900.0     # [N/m] torace
-    k_rib: float = 600.0       # [N/m] contributo delle costole
-    k_sternum: float = 700.0   # [N/m] contributo dello sterno
-    x_tr: float = 0.02         # [m] centro transizione torace-addome
-    rib_pitch: float = 0.03    # [m] passo delle costole lungo x
-
-    def __call__(self, x, y):
-        w_th = 1.0 - sigmoid((x - self.x_tr) / 0.02)
-        ribs = (0.5 * (1 + np.cos(2 * np.pi * x / self.rib_pitch))) ** 2
-        ribs *= sigmoid((abs(y) - 0.03) / 0.01)
-        sternum = np.exp(-0.5 * (y / 0.015) ** 2)
-        return (self.k_abdomen
-                + w_th * ((self.k_chest - self.k_abdomen)
-                          + self.k_rib * ribs + self.k_sternum * sternum))
+# Rigidezza equivalente del tessuto sotto la sonda [N/m] (pendenza dF/d(delta)), in vivo a riposo, misurata con
+# una sonda ecografica usata come indentatore (Tran et al. 2016, J Mech Behav Biomed Mater 60):
+# ~0.5 N/mm sull'addome anteriore, ~1 N/mm sull'addome laterale. Coerente con Frontiers Bioeng 2024 (macro-indentatore):
+# 0.41-0.56 N/mm anteriore, 0.62 N/mm laterale. K_TISSUE_MEAN = centro dell'intervallo, usato anche come stima K_hat
+# del controllore; K_TISSUE_RANGE = intervallo da cui randomize_stiffness estrae la rigidezza VERA a ogni episodio.
+K_TISSUE_MEAN = 750.0               # [N/m]
+K_TISSUE_RANGE = (500.0, 1000.0)    # [N/m]
 
 
 @dataclass
@@ -142,13 +127,23 @@ def randomize_gaussian_events(rng, t_end=200.0, t_first=10.0, rate=(1 / 40, 1 / 
     return events, dict(event_rate=rate_ep, event_A_max=A_ep, n_events=len(events))
 
 
+def randomize_stiffness(tissue, rng, k_range=K_TISSUE_RANGE):
+    """
+    Domain randomization della rigidezza VERA del tessuto, da chiamare a ogni reset di episodio del SAC.
+    Il controllore continua a usare la stima fissa K_HAT: la differenza e' l'errore di stima che il SAC deve compensare.
+    Restituisce un dict con il valore estratto.
+    """
+    tissue.k_eq = float(rng.uniform(*k_range))
+    return dict(k_tissue=tissue.k_eq)
+
+
 @dataclass
 class ContactResult:
     force: np.ndarray      # forza del tessuto sulla sonda [N], mondo
     fn: float              # modulo della forza normale [N]
     delta: float           # penetrazione [m]
     ddelta: float          # velocita' di penetrazione [m/s]
-    k_eq: float            # rigidita' equivalente locale [N/m]
+    k_eq: float            # rigidita' equivalente del tessuto [N/m]
     normal: np.ndarray     # normale uscente della pelle sotto la punta
     zs: float              # quota della superficie sotto la punta [m]
 
@@ -156,7 +151,7 @@ class ContactResult:
 class Tissue:
     """
     Contatto Hunt-Crossley: F = k * d^n * (1 + 1.5 * alpha * d_dot)
-      k      [N/m^n]  derivato da k_eq(x,y): k = k_eq / (n * delta_ref^(n-1))  (dF/d(delta) = k_eq a delta_ref)
+      k      [N/m^n]  derivato da k_eq [N/m], uniforme sul busto: k = k_eq / (n * delta_ref^(n-1))  (dF/d(delta) = k_eq a delta_ref)
       n      1.5 = Hertz (rigidita' che cresce con la penetrazione)
       alpha  [s/m]  dissipazione
     Anti-spike:
@@ -167,10 +162,10 @@ class Tissue:
       * nel calcolo di d_dot entra anche lo scorrimento lungo la superficie curva
     """
 
-    def __init__(self, geom=None, stiff=None, breathing=None, events=None,
+    def __init__(self, geom=None, k_eq=K_TISSUE_MEAN, breathing=None, events=None,
                  n=1.5, alpha=1.5, delta_ref=0.008, eps=1e-4):
         self.geom = geom or TorsoGeometry()
-        self.stiff = stiff or StiffnessMap()
+        self.k_eq = float(k_eq)
         self.breathing = breathing or Breathing()
         self.events = list(events or [])
         self.n, self.alpha, self.delta_ref, self.eps = n, alpha, delta_ref, eps
@@ -208,7 +203,7 @@ class Tissue:
         d = self.eps * np.logaddexp(0.0, delta_raw / self.eps)
         dd = sigmoid(delta_raw / self.eps) * ddelta_raw
 
-        k_eq = float(self.stiff(x, y))
+        k_eq = self.k_eq
         k = k_eq / (self.n * self.delta_ref ** (self.n - 1.0))
         damping_factor = max(0.0, 1.0 + 1.5 * self.alpha * dd)
         fn = k * d**self.n * damping_factor

@@ -6,7 +6,7 @@ Il robot scende su un torso che respira, mantiene una forza di contatto di 5 N e
 Legge di controllo: ammettenza a integratore puro → cinematica inversa differenziale → PD di giunto in coppia.
 
 ```
-M_d · dv/dt + B_d · v = F_virt + (F_des − F_meas)        B_d = 2 · sqrt(M_d · K_t)
+M_d · dv/dt + B_d · v = F_virt + (F_des − F_meas)        B_d = 2 · sqrt(M_d · K_hat)
 ```
 
 ## Installazione
@@ -47,10 +47,15 @@ L'elenco completo delle opzioni è in testa a `run_admittance.py` (oppure `pytho
 Il contatto non è calcolato da MuJoCo: la forza del tessuto viene dal modello Hunt-Crossley in `tissue.py` ed è
 applicata alla sonda come forza esterna, così la misura anche il sensore alla flangia.
 
+## Rigidezza del tessuto
+
+Il tessuto ha una rigidezza uniforme. Il controllore usa una stima fissa `K_HAT = 750 N/m`, centro dell'intervallo
+misurato in vivo sull'addome a riposo con una sonda ecografica come indentatore (circa 0,5 N/mm anteriore e
+1 N/mm laterale, Tran et al. 2016). La rigidezza vera si estrae a ogni episodio in 500–1000 N/m
+(`tissue.randomize_stiffness`), quindi il controllore non la conosce.
+
 ## Sviluppo previsto
 
-Lo smorzamento `B_d` usa oggi la rigidezza vera del tessuto nel punto di contatto, nota solo in simulazione.
-Nella fase successiva sarà calcolato una sola volta da una stima unica della rigidezza, come sul robot reale.
-Un agente SAC lo modulerà di ±20 % e sommerà una forza correttiva all'ingresso dell'ammettenza.
-
-
+Un agente SAC modulerà `B_d` di ±20 % e sommerà una forza correttiva all'ingresso dell'ammettenza.
+A ogni episodio si randomizzano la rigidezza del tessuto, il ritardo di lettura e attuazione
+(`ft_sensor.randomize_delay`) e il rate e l'ampiezza dei sussulti (`tissue.randomize_gaussian_events`).
