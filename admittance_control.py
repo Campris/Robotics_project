@@ -3,14 +3,14 @@ Controllo di ammettenza a INTEGRATORE PURO per ecografia robotica (Panda in copp
 
 Implementa la proposta (proposta_strategia_controllo_ammettenza.md):
     M_d * dv/dt + B_d * v = F_virt + (F_des_eff - F_meas)        con K_d -> 0 a contatto
-    B_d = 2 * sqrt(M_d * K_t)                                    K_t = rigidita' del TESSUTO nel punto
+    B_d = 2 * sqrt(M_d * K_HAT)                                  K_HAT = stima unica della rigidezza del tessuto
 Con K_d = 0 l'ammettenza e' un integratore puro della forza: a regime F_meas = F_des, errore nullo.
 
 CATENA DEI BLOCCHI (tutta a 1 kHz, un passo fisico = un aggiornamento):
 
   BLOCCO 0  Misura           F_meas (sensore) e distanza d della punta dalla pelle
   BLOCCO 1  Soglie di K_d    K_d(d, F_meas): alta lontano, scende vicino, si spegne a contatto
-  BLOCCO 2  Smorzamento      B_d = 2 sqrt(M_d K_t)     (smorzamento critico del solo tessuto)
+  BLOCCO 2  Smorzamento      B_d = 2 sqrt(M_d K_HAT)   (smorzamento critico del tessuto stimato)
   BLOCCO 3  Ammettenza       equazione sopra + integrazione di Eulero -> velocita' v_in (UNA integrazione)
   BLOCCO 4a Traiettoria      linea in XY lungo il busto (parte a contatto stabilizzato, si ferma se si perde il contatto)
   BLOCCO 4  Velocita'        v_in lungo la normale + velocita' tangente (feedforward + P) + P di orientamento -> v6 (6D)
@@ -31,8 +31,7 @@ L'errore di forza e' e_F = F_des_eff - F_meas: positivo = forza troppo bassa = i
 #  MAPPA DEL FILE (chi usa cosa)
 #    AdmittanceParams              tutti i numeri del controllore     <- run_admittance.make_params, AdmittanceSim
 #    StiffnessSchedule   (BL. 1)   K_d, rho, v_in_max                 <- step(): BLOCCHI 1 e 3
-#    tissue_stiffness,
-#    critical_damping    (BL. 2)   K_t e B_d                          <- step(): BLOCCO 2
+#    critical_damping    (BL. 2)   B_d da K_HAT                         <- step(): BLOCCO 2
 #    PureIntegratorAdmittance (3)  l'equazione di ammettenza          <- step(): BLOCCO 3
 #    LineTrajectory      (BL. 4a)  serpentina in XY                   <- step(): BLOCCO 4a
 #    differential_ik     (BL. 5)   da v6 a q_dot                      <- step(): BLOCCO 5
@@ -52,7 +51,7 @@ import mujoco
 #       Tissue = pelle + contatto Hunt-Crossley; min_jerk / min_jerk_dot = rampa liscia 0 -> 1 e sua derivata;
 #       ATINanoSensor = simulazione del sensore ATI.
 import panda_scene as ps
-from tissue import Tissue, min_jerk, min_jerk_dot
+from tissue import Tissue, K_TISSUE_MEAN, min_jerk, min_jerk_dot
 from ft_sensor import ATINanoSensor
 
 
@@ -99,14 +98,18 @@ class AdmittanceParams:
     # --- BLOCCO 2: smorzamento --------------------------------------------------------------------
     # COSA: massa virtuale M_d dell'equazione di ammettenza [kg].
     # PERCHÉ: a contatto il sistema "ammettenza + tessuto" e' massa-molla-smorzatore con molla K_t: pulsazione
-    #         propria sqrt(K_t / M_d) = sqrt(937 / 0.05) ~ 137 rad/s al punto di partenza. M_d piccola = risposta
+    #         propria sqrt(K_t / M_d) = sqrt(750 / 0.05) ~ 122 rad/s con K_t = K_HAT. M_d piccola = risposta
     #         veloce, ma troppo piccola rende il sistema sensibile a rumore e ritardi.
     # DOVE: PureIntegratorAdmittance (BLOCCO 3) e critical_damping (BLOCCO 2).
     M_D: float = 0.05              # massa virtuale [kg]  (50 g: ammettenza molto reattiva)
-    # COSA: se True somma K_d a K_t nello smorzamento. Default False: a contatto K_d = 0 e non cambia niente;
+    # COSA: stima unica e fissa della rigidezza del tessuto [N/m], come sul robot reale (la rigidezza vera non e' nota).
+    # PERCHÉ: 750 N/m = centro di 0.5-1 N/mm misurati in vivo sull'addome con la sonda come indentatore (vedi tissue.py).
+    # DOVE: critical_damping (BLOCCO 2). Il tessuto vero e' randomizzato per episodio (tissue.randomize_stiffness).
+    K_HAT: float = K_TISSUE_MEAN   # stima della rigidezza del tessuto [N/m]
+    # COSA: se True somma K_d a K_HAT nello smorzamento. Default False: a contatto K_d = 0 e non cambia niente;
     #       cambia solo in avvicinamento.  DOVE: BLOCCO 2.
-    B_INCLUDE_KD: bool = False     # False: B_d = 2 sqrt(M K_t) (proposta) | True: 2 sqrt(M (K_t + K_d)) anche in avvicinamento
-    # COSA: valore minimo di B_d. PERCHÉ: se K_t fosse 0 (o quasi) B_d = 0 e l'ammettenza non avrebbe attrito.
+    B_INCLUDE_KD: bool = False     # False: B_d = 2 sqrt(M K_HAT) (proposta) | True: 2 sqrt(M (K_HAT + K_d)) anche in avvicinamento
+    # COSA: valore minimo di B_d. PERCHÉ: se K_HAT fosse 0 (o quasi) B_d = 0 e l'ammettenza non avrebbe attrito.
     B_MIN: float = 1.0             # [Ns/m] limite inferiore di sicurezza
 
     # --- BLOCCO 3: integratore ---------------------------------------------------------------------
@@ -247,15 +250,6 @@ class StiffnessSchedule:
 # =====================================================================================================
 #  BLOCCO 2: SMORZAMENTO CRITICO DEL TESSUTO
 # =====================================================================================================
-def tissue_stiffness(tissue, x, y):
-    """K_t [N/m] del tessuto nel punto (x, y): il valore k_eq della tua mappa di rigidezza."""
-    # COSA: tissue.stiff e' la StiffnessMap: chiamarla come funzione esegue il suo __call__(x, y) -> k_eq [N/m].
-    #       Misurato lungo la serpentina: da 500 (addome) a 1629 N/m (torace con costole e sterno).
-    # PERCHÉ: k_eq e' la rigidezza che hai mappato e deciso tu: si usa direttamente, senza ricavarla da Hunt-Crossley.
-    # DOVE: step() BLOCCO 2 -> critical_damping -> B_d; log "Kt".
-    return float(tissue.stiff(x, y))
-
-
 def critical_damping(M_d, K, B_min=0.0):
     """B_d = 2 sqrt(M_d K): smorzamento critico di un sistema massa-molla M ddx + B dx + K x = 0."""
     # COSA: B_d = 2 sqrt(M_d K), ma mai sotto B_min.
@@ -264,8 +258,8 @@ def critical_damping(M_d, K, B_min=0.0):
     #           M_d x'' + B_d x' + K_t x = costante   ->   massa-molla-smorzatore, con la molla = il TESSUTO.
     #       Smorzamento relativo zeta = B_d / (2 sqrt(M_d K_t)): con B_d = 2 sqrt(M_d K_t) zeta = 1 (critico) =
     #       la risposta piu' rapida SENZA sovraelongazione (niente picchi di forza sopra F_des).
-    #       Siccome K_t cambia col punto (addome/torace), B_d viene ricalcolato a ogni ms.
-    #       Misurato: B_d da 10 (addome, 500 N/m) a 18 Ns/m (sterno/costole), media in scansione 12.7.
+    #       Il controllore non conosce K_t: usa la stima fissa K_HAT, quindi B_d = 2 sqrt(0.05 * 750) ~ 12.2 Ns/m
+    #       costante. Se il tessuto vero e' piu' rigido di K_HAT, zeta < 1 (sottosmorzato): lo corregge il SAC.
     # DOVE: step() BLOCCO 2 -> B_d -> adm.step(F, B_d) (BLOCCO 3); log "Bd".
     return max(2.0 * np.sqrt(M_d * K), B_min)
 
@@ -493,9 +487,9 @@ class AdmittanceSim:
         m, d = self.model, self.data
         # COSA: passo di 1 ms (impostato in build_model).  DOVE: ammettenza, traiettoria, q_ref, log.
         self.dt = m.opt.timestep
-        # COSA: tessuto coi default (TorsoGeometry, StiffnessMap, Breathing). I sussulti li aggiunge run_admittance
+        # COSA: tessuto coi default (TorsoGeometry, k_eq = K_TISSUE_MEAN, Breathing). I sussulti li aggiunge run_admittance
         #       DOPO (sim.tissue.events = gaussian_events(...)).
-        # DOVE: step() BLOCCO 0 (contact), BLOCCO 2 (tissue_stiffness), grafica.
+        # DOVE: step() BLOCCO 0 (contact), grafica.
         self.tissue = Tissue()
 
         # posa iniziale: sonda verticale HOVER sopra la pelle nel punto di partenza
@@ -588,7 +582,7 @@ class AdmittanceSim:
 
         # ---------------------------------------------------------------- BLOCCO 0: misura
         # COSA: posizione della punta nel mondo. .copy(): dopo mj_step2 l'array di MuJoCo cambia; serve il valore a t.
-        # DOVE: Tissue.contact, apply_tip_force, K_t (pos[0], pos[1]), e_in, e_xy, log x, y, ztip.
+        # DOVE: Tissue.contact, apply_tip_force, e_in, e_xy, log x, y, ztip.
         pos = d.site_xpos[ids["site"]].copy()
         # COSA: orientamento della punta (3 x 3). Senza copy e' una VISTA sulla memoria di MuJoCo: va bene perche'
         #       viene usata prima di mj_step2.  DOVE: BLOCCO 4 (rot_err).
@@ -641,12 +635,11 @@ class AdmittanceSim:
         F_des_eff = rho * p.F_DES
 
         # ---------------------------------------------------------------- BLOCCO 2: smorzamento critico
-        # COSA: rigidezza del tessuto sotto la punta (pos[0] = x, pos[1] = y). Calcolata anche in aria: B_d vale gia'
-        #       ~13.7 Ns/m durante la discesa (misurato).
-        K_t = tissue_stiffness(self.tissue, pos[0], pos[1])
-        # COSA: B_d = max(2 sqrt(M_D (K_t + eventuale K_d)), B_MIN). "(K_d if cond else 0.0)" = espressione condizionale.
+        # COSA: smorzamento dalla stima fissa K_HAT, non dalla rigidezza vera (hc.k_eq, ignota sul robot reale).
+        #       L'agente SAC modulera' B_d di +-20 % e sommera' una forza correttiva all'ingresso dell'ammettenza.
+        # COSA: B_d = max(2 sqrt(M_D (K_HAT + eventuale K_d)), B_MIN). "(K_d if cond else 0.0)" = espressione condizionale.
         # DOVE: adm.step (BLOCCO 3), log "Bd".
-        B_d = critical_damping(p.M_D, K_t + (K_d if p.B_INCLUDE_KD else 0.0), p.B_MIN)
+        B_d = critical_damping(p.M_D, p.K_HAT + (K_d if p.B_INCLUDE_KD else 0.0), p.B_MIN)
 
         # ---------------------------------------------------------------- BLOCCO 4a: traiettoria XY
         # COSA: obiettivo del planner (array nuovo a ogni chiamata, quindi si puo' modificare).
@@ -747,7 +740,7 @@ class AdmittanceSim:
         for k, val in (("t", t), ("fn", hc.fn), ("fmeas", F_meas), ("delta", max(hc.delta, 0.0)),
                        ("ncontact", hc.fn > 1e-3), ("zs", hc.zs), ("ztip", pos[2]), ("x", pos[0]), ("y", pos[1]),
                        ("tau", np.abs(d.ctrl).max()), ("ft_saturated", self.ft.saturated),
-                       ("Kd", K_d), ("Bd", B_d), ("Kt", K_t), ("v_in", v_in), ("v_lim", v_lim), ("dist", dist),
+                       ("Kd", K_d), ("Bd", B_d), ("Kt", hc.k_eq), ("v_in", v_in), ("v_lim", v_lim), ("dist", dist),
                        ("Fdes_eff", F_des_eff), ("F_virt", F_virt), ("x_ref", goal[0]), ("y_ref", goal[1]),
                        ("z_ref", goal[2]), ("scan_s", scan_s), ("exy", np.hypot(*e_xy))):
             self.log[k].append(float(val))

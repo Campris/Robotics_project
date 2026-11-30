@@ -320,8 +320,8 @@ def analyse_and_plot(sim, a, outdir):
     #       grande); scala fissa da 0 a max(1.5, 1.5 * RMS) = 1.5 N, cosi' errori piccoli restano chiari.
     pts = bx[1].scatter(x_mm[m2], y_mm[m2], c=np.abs(eF[sub][m2]), s=3, cmap="magma_r", vmin=0, vmax=max(1.5, 1.5 * stats["eF_rms"]))
     bx[1].set_title("Errore di forza |F_des - F_meas| sul torace"); fig.colorbar(pts, ax=bx[1], label="[N]")
-    # COSA: grafico 2 - rigidezza K_t sotto la sonda: e' la StiffnessMap "vista" lungo il percorso (si vedono
-    #       torace/addome, costole e sterno).
+    # COSA: grafico 2 - rigidezza VERA del tessuto sotto la sonda (uniforme: un solo colore, il valore
+    #       dell'episodio; il controllore usa invece K_HAT).
     pts = bx[2].scatter(x_mm[m2], y_mm[m2], c=L["Kt"][sub][m2], s=3, cmap="viridis")
     bx[2].set_title("Rigidita' del tessuto K_t sotto la sonda"); fig.colorbar(pts, ax=bx[2], label="[N/m]")
     # COSA: etichette, stessa scala in x e y (set_aspect "equal": 1 mm in x = 1 mm in y, niente deformazione), griglia.
