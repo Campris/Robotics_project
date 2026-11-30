@@ -44,7 +44,7 @@ class ATINanoSensor:
     """
 
     def __init__(self, dt, calibration="SI-25-0.25", filter_hz=None, noise_scale=1.0,
-                 transport_delay_steps=0, drift_per_s=0.0, seed=0):
+                 transport_delay_steps=30, drift_per_s=0.0, seed=0):
         if calibration not in CALIBRATIONS:   #controllo che la stringa sia una chiave valida del dizionario CALIBRATIONS
             raise ValueError(f"calibrazione sconosciuta {calibration}; disponibili: {list(CALIBRATIONS)}")
         if filter_hz not in NETFT_FILTERS:      #controllo che la frequenza di taglio sia tra quelle disponibili sul Net F/T
@@ -80,10 +80,42 @@ class ATINanoSensor:
         """Come il pulsante Bias del Net F/T: offset = media di n letture (rumorose) del carico attuale."""
         samples = [self._acquire(wrench_true) for _ in range(n)]  #salvo 100 campioni rumorosi del wrench vero
         self.offset = np.mean(samples, axis=0) #faccio la media per ottenere l'offset (tara) da sottrarre alle letture future
+        self._fill_buffer()
+
+    def _fill_buffer(self):
+        """Riempie la coda con l'ultimo campione: il ritardo vale da subito, non solo quando la coda e' piena."""
         self.buf.clear()
+        if self.y is not None:
+            self.buf.extend([np.clip(self.y, -self.range, self.range)] * (self.buf.maxlen - 1))
+
+    def set_delay(self, steps):
+        """Nuovo ritardo di trasporto [campioni da dt]; svuota la coda (da chiamare a inizio episodio)."""
+        steps = int(steps)
+        if steps < 0:
+            raise ValueError("il ritardo non puo' essere negativo")
+        self.buf = deque(maxlen=steps + 1)
+        self._fill_buffer()
 
     def read(self, wrench_true):
         self.offset = self.offset - self.drift * self.dt  # deriva della tara (0 di default)
         self.buf.append(self._acquire(wrench_true))  #acquisisco il wrench vero, lo filtro, lo satura e lo metto nel buffer (ritardo)
         return self.buf[0] - self.offset   #campione in testa alla coda meno la tara: 6 numeri nel frame del sensore; admittance_control li porta nel mondo e ne ricava F_meas
-    
+
+
+def randomize_delay(sensor, rng, read_ms=(0.3, 10.0), act_ms=(1.0, 20.0)):
+    """
+    Domain randomization del ritardo, da chiamare a ogni reset di episodio del SAC.
+
+    Estrae due ritardi indipendenti (uniformi) e li somma nella coda del sensore:
+      read_ms [ms]  sensore -> controllore (Net F/T, rete UDP, PC)
+      act_ms  [ms]  controllore -> coppia ai giunti (FCI del Panda, driver)
+    In un anello chiuso a singolo percorso i due ritardi si sommano, quindi basta una sola coda.
+    Gli intervalli di default sono IPOTESI (coprono 1.3-30 ms) da restringere dopo le misure in laboratorio.
+
+    Restituisce un dict con i valori estratti (utile da loggare o da dare all'agente come info).
+    """
+    read = rng.uniform(*read_ms) * 1e-3
+    act = rng.uniform(*act_ms) * 1e-3
+    steps = int(round((read + act) / sensor.dt))
+    sensor.set_delay(steps)
+    return dict(read_delay_s=read, act_delay_s=act, delay_steps=steps)
