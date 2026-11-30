@@ -123,6 +123,25 @@ def gaussian_events(seed=0, t_end=200.0, t_first=10.0, rate=1 / 20, A=(0.005, 0.
     return events
 
 
+def randomize_gaussian_events(rng, t_end=200.0, t_first=10.0, rate=(1 / 40, 1 / 8), A_max=(0.003, 0.015),
+                              A_min_ratio=0.5, sigma=(0.15, 0.35)):
+    """
+    Domain randomization dei sussulti, da chiamare a ogni reset di episodio del SAC.
+
+    Per episodio si estraggono:
+      rate_ep  [1/s]  frequenza media del processo di Poisson, uniforme in `rate`
+      A_ep     [m]    ampiezza massima, uniforme in `A_max`; ogni evento ha A in [A_min_ratio * A_ep, A_ep]
+    Poi gli eventi sono generati da gaussian_events con un seme preso da rng (riproducibile).
+
+    Restituisce (eventi, dict dei parametri estratti).
+    """
+    rate_ep = rng.uniform(*rate)
+    A_ep = rng.uniform(*A_max)
+    events = gaussian_events(seed=int(rng.integers(2**31)), t_end=t_end, t_first=t_first, rate=rate_ep,
+                             A=(A_min_ratio * A_ep, A_ep), sigma=sigma)
+    return events, dict(event_rate=rate_ep, event_A_max=A_ep, n_events=len(events))
+
+
 @dataclass
 class ContactResult:
     force: np.ndarray      # forza del tessuto sulla sonda [N], mondo
