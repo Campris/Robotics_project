@@ -77,8 +77,6 @@ def make_params(a):
         if v:
             setattr(p, field, tuple(v))
     # COSA: le opzioni-interruttore (store_true) valgono False se assenti, True se presenti.
-    if a.b_include_kd:
-        p.B_INCLUDE_KD = True
     if a.no_scan:
         p.SCAN_ENABLE = False
     # DOVE: build_sim (simulazione) e plot_schedule (grafico delle soglie).
@@ -381,7 +379,6 @@ if __name__ == "__main__":
         ap.add_argument(f"--{name}", type=float, default=None)
     # COSA: scelte del controllore e della scansione (None = default di AdmittanceParams).
     ap.add_argument("--integrator", choices=("explicit", "implicit"), default=None)
-    ap.add_argument("--b-include-kd", action="store_true")
     ap.add_argument("--no-scan", action="store_true", help="niente traiettoria XY")
     ap.add_argument("--scan-pattern", choices=("serpentine", "line"), default=None)
     # COSA: nargs=2 = l'opzione vuole DUE numeri (es. --scan-x -0.16 0.16); metavar = come compaiono nell'aiuto.

@@ -10,7 +10,7 @@ CATENA DEI BLOCCHI (tutta a 1 kHz, un passo fisico = un aggiornamento):
 
   BLOCCO 0  Misura           F_meas (sensore) e distanza d della punta dalla pelle
   BLOCCO 1  Soglie di K_d    K_d(d, F_meas): alta lontano, scende vicino, si spegne a contatto
-  BLOCCO 2  Smorzamento      B_d = 2 sqrt(M_d K_HAT)   (smorzamento critico del tessuto stimato)
+  BLOCCO 2  Smorzamento      B_d = 2 sqrt(M_d K_HAT)   (calcolato UNA volta in __init__: self.B_nom)
   BLOCCO 3  Ammettenza       equazione sopra + integrazione di Eulero -> velocita' v_in (UNA integrazione)
   BLOCCO 4a Traiettoria      linea in XY lungo il busto (parte a contatto stabilizzato, si ferma se si perde il contatto)
   BLOCCO 4  Velocita'        v_in lungo la normale + velocita' tangente (feedforward + P) + P di orientamento -> v6 (6D)
@@ -31,7 +31,7 @@ L'errore di forza e' e_F = F_des_eff - F_meas: positivo = forza troppo bassa = i
 #  MAPPA DEL FILE (chi usa cosa)
 #    AdmittanceParams              tutti i numeri del controllore     <- run_admittance.make_params, AdmittanceSim
 #    StiffnessSchedule   (BL. 1)   K_d, rho, v_in_max                 <- step(): BLOCCHI 1 e 3
-#    critical_damping    (BL. 2)   B_d da K_HAT                         <- step(): BLOCCO 2
+#    AdmittanceSim.B_nom (BL. 2)   B_d da K_HAT, calcolato una volta  <- __init__, usato in step(): BLOCCO 2
 #    PureIntegratorAdmittance (3)  l'equazione di ammettenza          <- step(): BLOCCO 3
 #    LineTrajectory      (BL. 4a)  serpentina in XY                   <- step(): BLOCCO 4a
 #    differential_ik     (BL. 5)   da v6 a q_dot                      <- step(): BLOCCO 5
@@ -100,15 +100,12 @@ class AdmittanceParams:
     # PERCHÉ: a contatto il sistema "ammettenza + tessuto" e' massa-molla-smorzatore con molla K_t: pulsazione
     #         propria sqrt(K_t / M_d) = sqrt(750 / 0.05) ~ 122 rad/s con K_t = K_HAT. M_d piccola = risposta
     #         veloce, ma troppo piccola rende il sistema sensibile a rumore e ritardi.
-    # DOVE: PureIntegratorAdmittance (BLOCCO 3) e critical_damping (BLOCCO 2).
+    # DOVE: PureIntegratorAdmittance (BLOCCO 3) e B_nom (BLOCCO 2).
     M_D: float = 0.05              # massa virtuale [kg]  (50 g: ammettenza molto reattiva)
     # COSA: stima unica e fissa della rigidezza del tessuto [N/m], come sul robot reale (la rigidezza vera non e' nota).
     # PERCHÉ: 750 N/m = centro di 0.5-1 N/mm misurati in vivo sull'addome con la sonda come indentatore (vedi tissue.py).
-    # DOVE: critical_damping (BLOCCO 2). Il tessuto vero e' randomizzato per episodio (tissue.randomize_stiffness).
+    # DOVE: B_nom in AdmittanceSim.__init__ (BLOCCO 2). Il tessuto vero e' randomizzato per episodio (tissue.randomize_stiffness).
     K_HAT: float = K_TISSUE_MEAN   # stima della rigidezza del tessuto [N/m]
-    # COSA: se True somma K_d a K_HAT nello smorzamento. Default False: a contatto K_d = 0 e non cambia niente;
-    #       cambia solo in avvicinamento.  DOVE: BLOCCO 2.
-    B_INCLUDE_KD: bool = False     # False: B_d = 2 sqrt(M K_HAT) (proposta) | True: 2 sqrt(M (K_HAT + K_d)) anche in avvicinamento
     # COSA: valore minimo di B_d. PERCHÉ: se K_HAT fosse 0 (o quasi) B_d = 0 e l'ammettenza non avrebbe attrito.
     B_MIN: float = 1.0             # [Ns/m] limite inferiore di sicurezza
 
@@ -245,23 +242,6 @@ class StiffnessSchedule:
         #       Misurato: 60 mm/s a d = 40 mm, 28 mm/s a 30 mm, 20 mm/s sotto 20 mm.
         # DOVE: step() BLOCCO 3: v_lim -> clamp della velocita' dell'ammettenza.
         return p.V_TOUCH + (p.V_CRUISE - p.V_TOUCH) * self.s_a(d)
-
-
-# =====================================================================================================
-#  BLOCCO 2: SMORZAMENTO CRITICO DEL TESSUTO
-# =====================================================================================================
-def critical_damping(M_d, K, B_min=0.0):
-    """B_d = 2 sqrt(M_d K): smorzamento critico di un sistema massa-molla M ddx + B dx + K x = 0."""
-    # COSA: B_d = 2 sqrt(M_d K), ma mai sotto B_min.
-    # PERCHÉ (la matematica): a contatto K_d = 0 e l'ammettenza e' M_d v' + B_d v = F_des - F_meas. Se la punta
-    #       affonda di x, il tessuto risponde con F_meas ~ F_0 + K_t x, e v = x' (velocita' verso la pelle):
-    #           M_d x'' + B_d x' + K_t x = costante   ->   massa-molla-smorzatore, con la molla = il TESSUTO.
-    #       Smorzamento relativo zeta = B_d / (2 sqrt(M_d K_t)): con B_d = 2 sqrt(M_d K_t) zeta = 1 (critico) =
-    #       la risposta piu' rapida SENZA sovraelongazione (niente picchi di forza sopra F_des).
-    #       Il controllore non conosce K_t: usa la stima fissa K_HAT, quindi B_d = 2 sqrt(0.05 * 750) ~ 12.2 Ns/m
-    #       costante. Se il tessuto vero e' piu' rigido di K_HAT, zeta < 1 (sottosmorzato): lo corregge il SAC.
-    # DOVE: step() BLOCCO 2 -> B_d -> adm.step(F, B_d) (BLOCCO 3); log "Bd".
-    return max(2.0 * np.sqrt(M_d * K), B_min)
 
 
 # =====================================================================================================
@@ -525,6 +505,18 @@ class AdmittanceSim:
         # COSA: crea i pezzi del controllore: soglie (BLOCCO 1), ammettenza (BLOCCO 3, v = 0).
         self.schedule = StiffnessSchedule(self.p)
         self.adm = PureIntegratorAdmittance(self.p.M_D, self.dt, self.p.INTEGRATOR)
+        # ---------------------------------------------------------------- BLOCCO 2: smorzamento critico (una volta)
+        # COSA: B_nom = max(2 sqrt(M_D K_HAT), B_MIN) ~ 12.2 Ns/m, calcolato UNA volta: K_HAT e' una stima fissa.
+        # PERCHÉ (la matematica): a contatto K_d = 0 e l'ammettenza e' M_d v' + B_d v = F_des - F_meas. Se la punta
+        #       affonda di x, il tessuto risponde con F_meas ~ F_0 + K_t x, e v = x' (velocita' verso la pelle):
+        #           M_d x'' + B_d x' + K_t x = costante   ->   massa-molla-smorzatore, con la molla = il TESSUTO.
+        #       Smorzamento relativo zeta = B_d / (2 sqrt(M_d K_t)): con B_d = 2 sqrt(M_d K_t) zeta = 1 (critico) =
+        #       la risposta piu' rapida SENZA sovraelongazione (niente picchi di forza sopra F_des).
+        #       Il controllore non conosce K_t (randomizzata per episodio): usa K_HAT. Se il tessuto vero e' piu'
+        #       rigido di K_HAT, zeta < 1 (sottosmorzato): lo corregge il SAC modulando B_d di +-20 %.
+        # ATTENZIONE: se cambi M_D o K_HAT dopo la costruzione, ricalcola self.B_nom.
+        # DOVE: step() BLOCCO 2 -> B_d -> adm.step(F, B_d) (BLOCCO 3); log "Bd".
+        self.B_nom = max(2.0 * np.sqrt(self.p.M_D * self.p.K_HAT), self.p.B_MIN)
         # COSA: il riferimento di giunto parte UGUALE ai giunti veri: nessun salto di coppia al primo passo.
         # DOVE: step() BLOCCHI 5 (integrato) e 6 (PD).
         self.q_ref = d.qpos[:m.nv].copy()                       # riferimento di giunto (integrato da q_dot)
@@ -635,11 +627,9 @@ class AdmittanceSim:
         F_des_eff = rho * p.F_DES
 
         # ---------------------------------------------------------------- BLOCCO 2: smorzamento critico
-        # COSA: smorzamento dalla stima fissa K_HAT, non dalla rigidezza vera (hc.k_eq, ignota sul robot reale).
-        #       L'agente SAC modulera' B_d di +-20 % e sommera' una forza correttiva all'ingresso dell'ammettenza.
-        # COSA: B_d = max(2 sqrt(M_D (K_HAT + eventuale K_d)), B_MIN). "(K_d if cond else 0.0)" = espressione condizionale.
-        # DOVE: adm.step (BLOCCO 3), log "Bd".
-        B_d = critical_damping(p.M_D, p.K_HAT + (K_d if p.B_INCLUDE_KD else 0.0), p.B_MIN)
+        # COSA: B_d costante = B_nom (calcolato in __init__). L'agente SAC lo modulera' di +-20 % e sommera' una
+        #       forza correttiva all'ingresso dell'ammettenza.  DOVE: adm.step (BLOCCO 3), log "Bd".
+        B_d = self.B_nom
 
         # ---------------------------------------------------------------- BLOCCO 4a: traiettoria XY
         # COSA: obiettivo del planner (array nuovo a ogni chiamata, quindi si puo' modificare).
@@ -712,7 +702,7 @@ class AdmittanceSim:
         #       compatta, gia' calcolata in mj_step1).
         M = np.zeros((m.nv, m.nv))
         mujoco.mj_fullM(m, d, M)                                # matrice d'inerzia dei giunti
-        # COSA: Kd_i = 2 zeta sqrt(Kp_i M_ii): la STESSA formula di critical_damping (BLOCCO 2), giunto per giunto,
+        # COSA: Kd_i = 2 zeta sqrt(Kp_i M_ii): la STESSA formula di B_nom (BLOCCO 2), giunto per giunto,
         #       con la molla KP_JOINT e l'inerzia vista dal giunto i (diagonale di M).
         #       Misurato alla partenza: M_ii = 0.79 1.31 0.81 1.01 0.125 0.145 0.105 (comprende l'armatura 0.1)
         #       -> Kd = 43.6 56.2 44.1 49.2 11.2 9.3 4.6 Nms/rad.
