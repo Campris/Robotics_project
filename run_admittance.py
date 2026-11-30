@@ -48,8 +48,6 @@ def make_params(a):
         v = getattr(a, arg)
         if v:
             setattr(p, field, tuple(v))
-    if a.b_include_kd:
-        p.B_INCLUDE_KD = True
     if a.no_scan:
         p.SCAN_ENABLE = False
     return p
@@ -232,7 +230,6 @@ if __name__ == "__main__":
     for name in ("fdes", "M", "kfar", "knear", "dfar", "dnear", "doff"):
         ap.add_argument(f"--{name}", type=float, default=None)
     ap.add_argument("--integrator", choices=("explicit", "implicit"), default=None)
-    ap.add_argument("--b-include-kd", action="store_true")
     ap.add_argument("--no-scan", action="store_true", help="niente traiettoria XY")
     ap.add_argument("--scan-pattern", choices=("serpentine", "line"), default=None)
     ap.add_argument("--scan-x", type=float, nargs=2, metavar=("XMIN", "XMAX"), help="limiti cranio-caudali della serpentina [m]")

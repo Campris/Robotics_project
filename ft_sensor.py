@@ -97,15 +97,15 @@ class ATINanoSensor:
         return self.buf[0] - self.offset
 
 
-def randomize_delay(sensor, rng, read_ms=(0.3, 10.0), act_ms=(1.0, 20.0)):
+def randomize_delay(sensor, rng, read_ms=(0.3, 1.0), act_ms=(1.0, 20.0)):
     """
     Domain randomization del ritardo, da chiamare a ogni reset di episodio del SAC.
 
     Estrae due ritardi indipendenti (uniformi) e li somma nella coda del sensore:
-      read_ms [ms]  sensore -> controllore (Net F/T, rete UDP, PC)
+      read_ms [ms]  sensore -> controllore (Net F/T, rete UDP, PC): quasi trascurabile (286 us da specifica ATI)
       act_ms  [ms]  controllore -> coppia ai giunti (FCI del Panda, driver)
     In un anello chiuso a singolo percorso i due ritardi si sommano, quindi basta una sola coda.
-    Gli intervalli di default sono IPOTESI (coprono 1.3-30 ms) da restringere dopo le misure in laboratorio.
+    Gli intervalli di default sono IPOTESI (coprono 1.3-21 ms) da restringere dopo le misure in laboratorio.
 
     Restituisce un dict con i valori estratti (utile da loggare o da dare all'agente come info).
     """

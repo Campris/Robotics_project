@@ -9,7 +9,7 @@ Con K_d = 0 l'ammettenza e' un integratore puro della forza: a regime F_meas = F
 CATENA DEI BLOCCHI (tutta a 1 kHz, un passo fisico = un aggiornamento):
   BLOCCO 0  Misura           F_meas (sensore) e distanza d della punta dalla pelle
   BLOCCO 1  Soglie di K_d    K_d(d, F_meas): alta lontano, scende vicino, si spegne a contatto
-  BLOCCO 2  Smorzamento      B_d = 2 sqrt(M_d K_HAT)   (smorzamento critico del tessuto stimato)
+  BLOCCO 2  Smorzamento      B_d = 2 sqrt(M_d K_HAT)   (calcolato UNA volta in __init__: self.B_nom)
   BLOCCO 3  Ammettenza       equazione sopra + integrazione di Eulero -> velocita' v_in (UNA integrazione)
   BLOCCO 4a Traiettoria      linea in XY lungo il busto (parte a contatto stabilizzato, si ferma se si perde il contatto)
   BLOCCO 4  Velocita'        v_in lungo la normale + velocita' tangente (feedforward + P) + P di orientamento -> v6 (6D)
@@ -42,7 +42,6 @@ class AdmittanceParams:
 
     M_D: float = 0.05              # massa virtuale [kg]
     K_HAT: float = K_TISSUE_MEAN   # stima unica della rigidezza del tessuto [N/m] (letteratura, vedi tissue.py)
-    B_INCLUDE_KD: bool = False     # False: B_d = 2 sqrt(M K_HAT) (proposta) | True: 2 sqrt(M (K_HAT + K_d)) anche in avvicinamento
     B_MIN: float = 1.0             # [Ns/m] limite inferiore di sicurezza
 
     INTEGRATOR: str = "implicit"   # "explicit" | "implicit" (Eulero esplicito o implicito sul termine di smorzamento)
@@ -118,11 +117,6 @@ class StiffnessSchedule:
         if F_meas > p.F_GATE1:
             return p.V_CONTACT
         return p.V_TOUCH + (p.V_CRUISE - p.V_TOUCH) * self.s_a(d)
-
-
-def critical_damping(M_d, K, B_min=0.0):
-    """B_d = 2 sqrt(M_d K): smorzamento critico di un sistema massa-molla M ddx + B dx + K x = 0."""
-    return max(2.0 * np.sqrt(M_d * K), B_min)
 
 
 class PureIntegratorAdmittance:
@@ -258,6 +252,9 @@ class AdmittanceSim:
 
         self.schedule = StiffnessSchedule(self.p)
         self.adm = PureIntegratorAdmittance(self.p.M_D, self.dt, self.p.INTEGRATOR)
+        # Smorzamento critico nominale dalla stima fissa K_HAT, una volta sola: la rigidezza vera del tessuto
+        # (randomizzata per episodio) non e' nota al controllore. Se cambi M_D o K_HAT dopo, ricalcolalo.
+        self.B_nom = max(2.0 * np.sqrt(self.p.M_D * self.p.K_HAT), self.p.B_MIN)
         self.q_ref = d.qpos[:m.nv].copy()
         self.kp_joint = np.array(self.p.KP_JOINT)
 
@@ -301,10 +298,8 @@ class AdmittanceSim:
         rho = self.schedule.rho(dist, F_meas)
         F_des_eff = rho * p.F_DES
 
-        # Smorzamento critico B_d = 2 sqrt(M_d K_HAT) con la stima unica K_HAT, come sul robot reale: la rigidezza
-        # vera del tessuto (hc.k_eq, randomizzata per episodio) NON e' nota al controllore. L'agente SAC modulera'
-        # B_d di +-20 % per compensare l'errore di stima e sommera' una forza correttiva all'ingresso dell'ammettenza.
-        B_d = critical_damping(p.M_D, p.K_HAT + (K_d if p.B_INCLUDE_KD else 0.0), p.B_MIN)
+        # B_d = B_nom costante; l'agente SAC lo modulera' di +-20 % e sommera' una forza correttiva all'ammettenza.
+        B_d = self.B_nom
 
         goal = self.target(t)
         if p.SCAN_ENABLE:
