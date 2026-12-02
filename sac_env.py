@@ -34,7 +34,11 @@ V_SCALE = 0.02                        # [m/s]
 B_RANGE = 0.2                         # B_d = B_nom * (1 + 0.2 a_B): da x0.8 a x1.2
 F_ADD_MAX = 1.0                       # [N] F_add = 1 N * a_F, raccordata linearmente dentro i 10 ms                                                   (l'azione)
                                   
-# TODO: R_E_SCALE, R_DFDT_SCALE, W_ERR, W_OVER, W_OSC, W_DA, W_LOSS, F_LOSS   (reward)
+# ---- reward: scale e pesi
+R_E_SCALE = 0.1                       # [N]
+R_DFDT_SCALE = 5.0                    # [N/s]
+W_ERR, W_OVER, W_OSC, W_DA, W_LOSS = 1.0, 1.0, 0.1, 0.1, 10.0
+F_LOSS = 1.0                          # [N] sotto questa forza vera il contatto e' perso
 
 
 class AdmittanceEnv(gym.Env):
@@ -126,5 +130,18 @@ class AdmittanceEnv(gym.Env):
     # ================================================================= LIVELLO 6: il voto del passo
     def _reward(self, fn, a):
         """fn: forza VERA dei 10 ms appena simulati; a: azione appena usata. Restituisce (reward, termini)."""
-        # TODO: errore, sovrappressione, derivata; cinque costi; meno la somma pesata
-        raise NotImplementedError("LIVELLO 6: AdmittanceEnv._reward")
+        e = self.F_DES - fn  #errore di forza vera
+        over = np.maximum(0.0, fn - self.F_DES) #sovrappressione di forza vera
+        dfdt = np.diff(np.concatenate([[self.fn_last], fn])) / self.sim.dt #derivata della forza vera
+        self.fn_last = fn[-1] 
+        
+        c_err = float(np.mean((e / R_E_SCALE) ** 2))  #costo per errore di forza
+        c_over = float(np.mean((over / R_E_SCALE) ** 2))  #costo per sovrappressione di forza
+        c_osc = float(np.mean((dfdt / R_DFDT_SCALE) ** 2)) #costo per oscillazione della forza
+        c_da = float(np.sum((a - self.a_prev) ** 2)) #costo per scatti delle azioni
+        c_loss = float(np.mean(fn < F_LOSS)) #costo per perdita di contatto (forza vera sotto F_LOSS)
+        
+        cost = W_ERR * c_err + W_OVER * c_over + W_OSC * c_osc + W_DA * c_da + W_LOSS * c_loss #costo totale pesato
+        terms = dict(c_err=c_err, c_over=c_over, c_osc=c_osc, c_da=c_da, c_loss=c_loss,
+                     e_rms=float(np.sqrt(np.mean(e ** 2))))
+        return -cost, terms
