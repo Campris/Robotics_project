@@ -139,14 +139,16 @@ def livello_2():
     livello_2b()
 
 
-def livello_3():
-    m = env_mod()
-    attese = dict(SCAN_LINE=((-0.16, -0.11), (0.16, 0.11)), EPISODE_S=27.0,
-                  N_SIM=10, N_WIN=50, B_RANGE=0.2, F_ADD_MAX=1.0, E_SCALE=0.2, DFDT_SCALE=5.0, V_SCALE=0.02, R_E_SCALE=0.1, R_DFDT_SCALE=5.0,
-                  W_ERR=1.0, W_OVER=1.0, W_OSC=0.1, W_DA=0.1, W_LOSS=10.0, F_LOSS=1.0)
+def costanti(m, attese):
+    """Ogni costante arriva nel livello in cui serve (guida «Costruiamo il SAC»): qui si controllano quelle del livello."""
     for k, v in attese.items():
         ok(hasattr(m, k), f"manca la costante {k}")
         ok(getattr(m, k) == v, f"{k} vale {getattr(m, k)!r}, atteso {v!r}")
+
+
+def livello_3():
+    m = env_mod()
+    costanti(m, dict(EPISODE_S=27.0, N_SIM=10, N_WIN=50))
     ok(hasattr(m, "V_CONTACT"), "manca la costante V_CONTACT")
     ok(m.V_CONTACT in (0.02, 0.05), f"V_CONTACT vale {m.V_CONTACT!r}: 0.02 per il primo training, 0.05 per il secondo")
     for k in ("RAND_V_CONTACT", "V_CONTACT_RANGE"):
@@ -164,6 +166,7 @@ def livello_3():
 
 def livello_4():
     m = env_mod()
+    costanti(m, dict(SCAN_LINE=((-0.16, -0.11), (0.16, 0.11)), E_SCALE=0.2, DFDT_SCALE=5.0, V_SCALE=0.02))
     env = m.AdmittanceEnv(v_contact=0.02)
     o, info = env.reset(seed=5)
     chiavi = ("v_contact", "contratto", "k_ant", "k_lat", "delay_steps", "event_rate", "event_A_max", "n_events")
@@ -203,6 +206,7 @@ def _passi(env, n, stub=False):
 
 def livello_5():
     m = env_mod()
+    costanti(m, dict(B_RANGE=0.2, F_ADD_MAX=1.0))
     env = m.AdmittanceEnv(v_contact=0.02)
     env.reset(seed=5, options=dict(k_ant=480.0, k_lat=800.0, delay_steps=8, events_seed=7))
     t0 = env.sim.data.time
@@ -234,6 +238,7 @@ def livello_5():
 
 def livello_6():
     m = env_mod()
+    costanti(m, dict(R_E_SCALE=0.1, R_DFDT_SCALE=5.0, W_ERR=1.0, W_OVER=1.0, W_OSC=0.1, W_DA=0.1, W_LOSS=10.0, F_LOSS=1.0))
     env = m.AdmittanceEnv(v_contact=0.02)
     env.reset(seed=5, options=dict(k_ant=480.0, k_lat=800.0, delay_steps=8, events_seed=7))
     out = _passi(env, 300)

@@ -1,0 +1,162 @@
+<title>Costruiamo il SAC</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: una guida di studio, calma e precisa
+   IDEA una linea della metropolitana: le fermate sono i capitoli, nell'ordine in cui si costruisce il codice
+   PICTURE la mappa della linea in testa, con le fermate fatte piene; dentro, il codice dei TUOI file con le righe vere
+   COLOUR fondo bianco, testata verde profondo #00463c, lime #e6f5c8 per le righe nuove, corallo #ff6f59 per gli errori
+   TYPE Inter Tight per i titoli, Inter per il testo, JetBrains Mono per il codice
+   LAYOUT laptop: testata con la mappa a tutta larghezza, poi indice fisso a sinistra e colonna di lettura; telefono: una colonna */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1412);--ink:light-dark(#14211d,#e3ebe8);--mut:light-dark(#55655f,#9fb1ab);
+--rule:light-dark(#dfe6e3,#27332f);--band:light-dark(#00463c,#00382f);--acc:light-dark(#00695a,#86dcc8);
+--code:light-dark(#f5f8f7,#121b18);--new:light-dark(#e6f5c8,#1f331f);--newbar:light-dark(#76ad12,#9bd44a);
+--del:light-dark(#ffe9e4,#3a1d18);--coral:#ff6f59;--tint:light-dark(#eef5f2,#14201c);
+--k-kw:light-dark(#00463c,#8fe0c9);--k-str:light-dark(#8a4a00,#f2c178);--k-com:light-dark(#6b7a75,#86978f);
+--k-num:light-dark(#b42318,#ff9d8c);--k-bi:light-dark(#3446a8,#aab5ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+a{color:var(--acc)}
+code{font:0.9em 'JetBrains Mono',ui-monospace,monospace;background:var(--tint);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+h1,h2,h3{font-family:'Inter Tight',Inter,sans-serif;letter-spacing:-.02em;line-height:1.1}
+.top{background:var(--band);color:#fff;padding-block:clamp(28px,5vw,56px) 28px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + clamp(28px,5vw,56px))}
+.top .in{max-width:1320px;margin:0 auto}
+.top h1{font-size:clamp(36px,5.4vw,56px);margin:0 0 12px}
+.top .lead{max-width:62ch;margin:0;color:#dcece6;font-size:17px}
+.mwrap{overflow-x:auto;margin-top:30px;padding-bottom:6px}
+.metro{list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(68px,1fr);min-width:max-content;width:100%}
+.st a{display:flex;flex-direction:column;align-items:center;gap:8px;text-decoration:none;position:relative;color:#fff;padding:0 2px}
+.st a::before{content:"";position:absolute;top:14px;left:0;right:0;height:6px;background:var(--seg)}
+.st:first-child a::before{left:50%}
+.st:last-child a::before{right:50%}
+.dot{position:relative;z-index:1;width:34px;height:34px;border-radius:50%;background:var(--band);border:4px solid var(--seg);display:grid;place-items:center;font:700 13px 'Inter Tight',sans-serif;color:#fff}
+.st.ok .dot{background:var(--seg);color:#00463c}
+.st a:hover .dot,.st a:focus-visible .dot{transform:scale(1.12)}
+.nm{font-size:13px;text-align:center;line-height:1.2;color:#dcece6}
+.p-0{--seg:#a8c4bb}.p-A{--seg:#c8f07a}.p-B{--seg:#ffffff}.p-C{--seg:#7fe0c8}
+.parti{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:16px;font-size:13.5px;color:#dcece6}
+.parti span::before{content:"";display:inline-block;width:18px;height:6px;margin-right:7px;vertical-align:middle;background:var(--seg)}
+.main{display:grid;grid-template-columns:minmax(0,1fr);gap:48px;max-width:1320px;margin:0 auto;padding-block:32px 80px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+@media(min-width:1100px){.main{grid-template-columns:230px minmax(0,1fr)}}
+.toc{display:none;font-size:14px}
+@media(min-width:1100px){.toc{display:block;position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto}}
+.toc ol{list-style:none;margin:0;padding:0}
+.toc .tp{margin:18px 0 6px;font:600 13px 'Inter Tight',sans-serif;color:var(--mut)}
+.toc .tp:first-child{margin-top:0}
+.toc .tp a{color:var(--mut);text-decoration:none}
+.toc .tc a{display:grid;grid-template-columns:2.1em minmax(0,1fr);gap:6px;padding:4px 6px;border-radius:5px;color:var(--ink);text-decoration:none}
+.toc .tc a:hover{background:var(--tint)}
+.toc .tl{color:var(--mut);font:600 12.5px 'JetBrains Mono',monospace;padding-top:2px}
+.toc .tc.ok .tl{color:var(--newbar)}
+.toc .tc.ok .tl::after{content:" ✓"}
+main{max-width:1020px}
+.prosa{max-width:74ch}
+.prosa p,.prosa li{margin:0 0 12px}
+.prosa ul,.prosa ol{padding-left:1.3em;margin:0 0 12px}
+.parte{margin:64px 0 8px;padding-top:22px;border-top:6px solid var(--band)}
+.parte:first-child{margin-top:0}
+.pt-l{margin:0;font:600 14px 'Inter Tight',sans-serif;color:var(--acc)}
+.parte h2{font-size:clamp(30px,4vw,42px);margin:4px 0 8px}
+.pt-s{margin:0;color:var(--mut);max-width:70ch}
+.cap{margin-top:56px;scroll-margin-top:16px}
+.cap-h{border-bottom:1px solid var(--rule);padding-bottom:12px;margin-bottom:18px}
+.liv{display:inline-block;background:var(--new);color:light-dark(#00463c,#cfeaa0);font:600 13px 'JetBrains Mono',monospace;padding:2px 9px;border-radius:999px;margin-bottom:8px}
+.cap h2{font-size:clamp(26px,3.2vw,34px);margin:0}
+.cap-s{margin:6px 0 0;color:var(--mut)}
+.prosa h3{font-size:21px;margin:30px 0 10px}
+.box{background:var(--tint);border-left:3px solid var(--acc);padding:12px 16px;border-radius:0 6px 6px 0;margin:14px 0;max-width:78ch}
+.box.att{border-left-color:var(--coral)}
+.eq{font:15px 'JetBrains Mono',monospace;background:var(--tint);padding:10px 14px;border-radius:6px;overflow-x:auto;white-space:pre;max-width:100%}
+figure.code{margin:10px 0;border:1px solid var(--rule);border-radius:7px;background:var(--code);overflow:hidden}
+.ct{font:12.5px 'JetBrains Mono',monospace;padding:6px 12px;border-bottom:1px solid var(--rule);color:var(--mut)}
+.cf{color:var(--ink);font-weight:600}
+figure.code pre{margin:0;overflow-x:auto;font:13.5px/1.6 'JetBrains Mono',ui-monospace,monospace;padding:8px 0}
+.r{display:block;white-space:pre;min-width:100%;width:max-content;padding-right:16px}
+.r .n{display:inline-block;width:3.4em;padding-right:14px;text-align:right;color:var(--mut);user-select:none}
+.r.nuova{background:var(--new);box-shadow:inset 3px 0 var(--newbar)}
+.r.gia{opacity:.5}
+.r.via{background:var(--del);box-shadow:inset 3px 0 var(--coral)}
+.r.via .l{text-decoration:line-through;text-decoration-color:var(--coral)}
+.k-kw{color:var(--k-kw);font-weight:600}.k-str{color:var(--k-str)}.k-com{color:var(--k-com);font-style:italic}.k-num{color:var(--k-num)}.k-bi{color:var(--k-bi)}
+.scrivi{margin:26px 0}
+.pz{font:600 17px 'Inter Tight',sans-serif;margin:0 0 6px}
+.lab{margin:14px 0 4px;font-size:14px;color:var(--mut)}
+.spiega{margin:6px 0 0}
+.sp{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:12px;padding:7px 0;border-top:1px solid var(--rule);max-width:84ch}
+.sp:first-child{border-top:0}
+.rn{font:600 13px/1.9 'JetBrains Mono',monospace;color:var(--acc);text-align:right;white-space:nowrap}
+.prova,.verif{margin:22px 0}
+pre.out,pre.cmd{margin:0;font:13px/1.55 'JetBrains Mono',monospace;background:#0f1a17;color:#d7efe4;padding:10px 14px;border-radius:7px;overflow-x:auto;white-space:pre}
+pre.cmd{color:#e6f5c8;margin-bottom:6px}
+pre.out{max-height:460px;overflow:auto}
+pre.out.err{color:#ffb4a6}
+pre.out.ok{border-left:4px solid #9bd44a}
+.pn{font-size:15px;max-width:78ch;margin:8px 0 0}
+.tabw{overflow-x:auto;margin:12px 0}
+table.tab{border-collapse:collapse;font-size:14.5px;min-width:100%}
+.tab th,.tab td{border-bottom:1px solid var(--rule);padding:7px 10px;text-align:left;vertical-align:top}
+.tab th{font:600 13.5px 'Inter Tight',sans-serif;color:var(--mut)}
+.tab td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.fatto{display:flex;gap:10px;align-items:center;margin:30px 0 0;padding:12px 16px;border:1px dashed var(--rule);border-radius:8px;font-weight:600;cursor:pointer;max-width:420px}
+.fatto input{width:20px;height:20px;accent-color:#00695a}
+.sq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);border:1px solid var(--rule);border-radius:8px;overflow:hidden;margin:14px 0;font-size:14px}
+.sq .h{font:600 14px 'Inter Tight',sans-serif;padding:10px;text-align:center;background:var(--tint);border-bottom:1px solid var(--rule)}
+.sq .c{padding:9px 10px;border-bottom:1px solid var(--rule);display:flex;align-items:center;justify-content:center;text-align:center}
+.sq .mid{border-left:1px solid var(--rule);border-right:1px solid var(--rule)}
+.sq .fr{font:12.5px 'JetBrains Mono',monospace;color:var(--acc);overflow-wrap:anywhere}
+.sq .ret{color:var(--mut);font-size:13px}
+.sq .last{border-bottom:0}
+.tempo{margin:16px 0}
+.tbar{display:flex;height:46px;border-radius:7px;overflow:hidden;font-size:13px;font-weight:600}
+.tbar div{display:flex;align-items:center;justify-content:center;padding:0 8px;text-align:center;line-height:1.2}
+.tb-d{background:light-dark(#d7e0dd,#2a3733);color:var(--ink)}
+.tb-s{background:var(--band);color:#fff}
+.tscale{display:flex;justify-content:space-between;font:12px 'JetBrains Mono',monospace;color:var(--mut);margin-top:4px}
+.zoom{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;align-items:end;height:110px;margin-top:16px;border-bottom:2px solid var(--rule)}
+.zoom div{background:var(--newbar);border-radius:3px 3px 0 0;position:relative}
+.zoom span{position:absolute;bottom:100%;left:0;right:0;text-align:center;font:11px 'JetBrains Mono',monospace;color:var(--mut);margin-bottom:2px}
+.zl{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;font:11.5px 'JetBrains Mono',monospace;color:var(--mut);text-align:center;margin-top:3px}
+.cap-fig{font-size:14px;color:var(--mut);max-width:80ch;margin:8px 0 0}
+@media(max-width:600px){body{font-size:16px}.sp{grid-template-columns:3.6em minmax(0,1fr);gap:8px}.tab{font-size:13px}.tab th,.tab td{padding:6px 5px}.sq{font-size:12.5px}.sq .fr{font-size:11px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+
+<header class="top"><div class="in">
+<h1>Costruiamo il SAC</h1>
+<p class="lead">Dall'ambiente Gymnasium al ciclo di training, un pezzo alla volta, sui tuoi file. I numeri di riga sono quelli del tuo file in quel punto della guida; ogni uscita è stata eseguita davvero.</p>
+<div class="mwrap"><ol class="metro" id="metro"></ol></div>
+<div class="parti"><span class="p-0">prima di scrivere</span><span class="p-A">A · l'ambiente, sac_env.py</span><span class="p-B">B · l'agente, sac.py</span><span class="p-C">C · il training, train_sac.py</span></div>
+</div></header>
+
+<div class="main">
+<nav class="toc" aria-label="Indice"><ol>__INDICE__</ol></nav>
+<main>
+__CORPO__
+</main>
+</div>
+
+<script>
+{
+  const caps = __CAPITOLI__;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  let fatti = {};
+  try { fatti = JSON.parse(localStorage.getItem("csac-fatti") || "{}") || {}; } catch (e) { fatti = {}; }
+  const salva = () => { try { localStorage.setItem("csac-fatti", JSON.stringify(fatti)); } catch (e) {} };
+  const metro = document.getElementById("metro");
+  const disegna = () => {
+    metro.innerHTML = caps.map(c => `<li class="st p-${esc(c.parte)}${fatti[c.id] ? " ok" : ""}"><a href="#${esc(c.id)}" title="${esc(c.titolo)}"><span class="dot">${esc(c.liv || "")}</span><span class="nm">${esc(c.corto)}</span></a></li>`).join("");
+    document.querySelectorAll(".toc li.tc").forEach(li => li.classList.toggle("ok", !!fatti[li.dataset.cap]));
+  };
+  document.querySelectorAll("input[data-cap]").forEach(cb => {
+    cb.checked = !!fatti[cb.dataset.cap];
+    cb.addEventListener("change", () => { fatti[cb.dataset.cap] = cb.checked; salva(); disegna(); });
+  });
+  disegna();
+}
+</script>

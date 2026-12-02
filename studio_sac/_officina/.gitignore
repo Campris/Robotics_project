@@ -1,3 +1,6 @@
 _cantiere/
 __pycache__/
 prove_cache.json
+lineare/_banco/
+lineare/__pycache__/
+lineare/cache.json
