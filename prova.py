@@ -1,4 +1,4 @@
-from tissue import Tissue, Stiffness_map
+from tissue import Tissue, StiffnessMap
 print(Tissue().stiff)
-t = Tissue(stiff=Stiffness_map(485.0, 810.0))
+t = Tissue(stiff=StiffnessMap(485.0, 810.0))
 print(t.stiff, t.k_eq)

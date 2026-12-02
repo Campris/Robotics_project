@@ -158,7 +158,7 @@ P_CONTRACTED = 0.0                    # probabilita' di un paziente con l'addome
 
 
 @dataclass
-class Stiffness_map:
+class StiffnessMap:
     """Rigidezza k(x, y) [N/m] di un paziente: k_ant vicino alla linea mediana (|y| <= y_ant), k_lat verso i fianchi
     (|y| >= y_lat), raccordo min-jerk in mezzo. Non dipende da x: le misure sono solo dell'addome."""
     k_ant: float
@@ -168,7 +168,7 @@ class Stiffness_map:
    
     def __call__(self,x,y):
         s = min_jerk((abs(y) - self.y_ant) / (self.y_lat - self.y_ant))  # s = 0 -> y = y_ant, s = 1 -> y = y_lat
-        return self.k_ant * (self.k_lat - self.k_ant) * s  # k(y) = k_ant + (k_lat - k_ant) * s, raccordo min-jerk
+        return float(self.k_ant + (self.k_lat - self.k_ant) * s)  # k(y) = k_ant + (k_lat - k_ant) * s, raccordo min-jerk
     
 def randomize_patient(tissue, rng, p_contracted=P_CONTRACTED):
     
@@ -177,11 +177,11 @@ def randomize_patient(tissue, rng, p_contracted=P_CONTRACTED):
 
           k = float(rng.uniform(*K_CONTRACTED_RANGE))
 
-          tissue.stiff = Stiffness_map(k, k)
+          tissue.stiff = StiffnessMap(k, k)
 
           return dict(contratto=1, k_ant=k, k_lat=k)
 
-        tissue.stiff = Stiffness_map(float(rng.uniform(*K_ANT_RANGE)), float(rng.uniform(*K_LAT_RANGE)))
+        tissue.stiff = StiffnessMap(float(rng.uniform(*K_ANT_RANGE)), float(rng.uniform(*K_LAT_RANGE)))
 
         return dict(contratto=0, k_ant=tissue.stiff.k_ant, k_lat=tissue.stiff.k_lat)  
    
@@ -258,7 +258,7 @@ class Tissue:
         d = self.eps * np.logaddexp(0.0, delta_raw / self.eps)    # come max(0, delta_raw) ma senza spigolo (eps = 0.1 mm) ossia ln(1 + exp(delta_raw / eps)) * eps
         dd = sigmoid(delta_raw / self.eps) * ddelta_raw          # velocita' che conta solo a contatto (fuori = 0) nb: derivata di softplus = sigmoid(delta_raw / eps)
 
-        k_eq = self.stiff.k_ant if self.stiff else self.k_eq      # rigidezza vera del tessuto (uniforme)
+        k_eq = self.stiff(x,y) if self.stiff is not None else self.k_eq      # rigidezza vera del tessuto (uniforme)
         k = k_eq / (self.n * self.delta_ref ** (self.n - 1.0))  # k di Hunt-Crossley: a delta_ref la pendenza dF/d(delta) vale k_eq
         damping_factor = max(0.0, 1.0 + 1.5 * self.alpha * dd)   # >1 entra, <1 esce; mai <0 (niente forza che tira)
         fn = k * d**self.n * damping_factor                      # Hunt-Crossley: modulo della forza [N]
