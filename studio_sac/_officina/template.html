@@ -1,0 +1,326 @@
+<title>Il tuo SAC</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE everyday: a study course on the user's own code, precise and calm
+   IDEA a precision instrument: the course is a graduated scale 0-17, an orange pointer marks where you are
+   PICTURE the scale across the top; in level 0 the control loop drawn as stations with the SAC above them
+   COLOUR aluminium ground, black ink, orange pointer #ff4f00; night on #141517
+   TYPE Geist 700 for titles + Geist for text, Geist Mono for code
+   LAYOUT title and readout across the top, the full-width scale under it, then one level at a time in a 980px column */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f7f7f8,#1b1c1f);--ink:light-dark(#121316,#e7e8ea);--muted:light-dark(#53575e,#a3a7ae);--line:light-dark(#c6c8cd,#36383d);--acc:light-dark(#ff4f00,#ff6a26);--acc-soft:light-dark(#ffe3d4,#3a2114);--code:light-dark(#ffffff,#0f1012);--ok:light-dark(#18733a,#55c784);--ok-soft:light-dark(#dcf2e3,#15301f);--ko:light-dark(#b3261e,#ff7b72);--k1:light-dark(#8a2be2,#c792ea);--k2:light-dark(#0b6e4f,#7fd1a6);--k3:light-dark(#0a5fb4,#79b8ff);--k4:light-dark(#6a6e75,#7d828a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;overflow-x:clip}
+.band{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.top{padding-block:28px 8px;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;max-width:1240px;margin:0 auto}
+h1{font-weight:700;font-size:clamp(34px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0}
+.lead{margin:8px 0 0;max-width:62ch;color:var(--muted)}
+.readout{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.big{font:500 15px Geist,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.big b{font-size:28px;font-weight:700}
+.tog{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer;user-select:none}
+.tog input{width:18px;height:18px;accent-color:var(--acc)}
+.scalewrap{max-width:1240px;margin:0 auto;padding-block:14px 22px}
+.scale{display:grid;grid-template-columns:repeat(18,minmax(0,1fr));position:relative;border-bottom:2px solid var(--ink)}
+.tick{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:58px;position:relative}
+.tick i{display:block;width:2px;height:14px;background:var(--line)}
+.tick.done i{height:26px;background:var(--ink);width:3px}
+.tick span{font:500 14px Geist,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--muted);margin-bottom:4px}
+.tick.done span{color:var(--ink)}
+.tick.cur span{color:var(--acc);font-weight:700}
+.tick.cur::before{content:"";position:absolute;top:2px;border:8px solid transparent;border-top:11px solid var(--acc)}
+.tick:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.groups{display:grid;grid-template-columns:repeat(18,minmax(0,1fr));margin-top:6px;font-size:13px;color:var(--muted)}
+.groups div{border-left:1px solid var(--line);padding-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.groups-txt{display:none;margin:8px 0 0;font-size:13px;color:var(--muted)}
+main{max-width:980px;margin:0 auto;padding-block:8px 56px}
+.lvhead{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 20px;align-items:start;padding-block:18px 10px;border-top:1px solid var(--line)}
+.lvnum{font:700 clamp(56px,9vw,84px)/0.9 Geist,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--acc);letter-spacing:-.04em}
+h2{font-size:clamp(28px,4vw,38px);line-height:1.08;letter-spacing:-.02em;margin:4px 0 6px}
+.sub{margin:0;color:var(--muted)}
+.chip{display:inline-block;margin-top:10px;font:500 13px "Geist Mono",monospace;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 8px}
+.prose{max-width:none}
+.prose>p,.prose>ul,.prose>ol,.prose>h3,.prose>.box,.prose>details{max-width:72ch}
+.prose h3{font-size:20px;letter-spacing:-.01em;margin:28px 0 6px}
+.prose p,.prose ul,.prose ol{margin:0 0 12px}
+.prose li{margin-bottom:6px}
+code{font:0.88em "Geist Mono",ui-monospace,monospace;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+.eq,.cmd{font:14px/1.6 "Geist Mono",ui-monospace,monospace;background:var(--code);border:1px solid var(--line);border-left:3px solid var(--ink);border-radius:6px;padding:10px 14px;white-space:pre;overflow-x:auto;max-width:100%}
+.cmd{border-left-color:var(--acc)}
+.box{background:var(--acc-soft);border-radius:8px;padding:12px 16px;margin:16px 0;max-width:72ch}
+.box b:first-child{display:block;margin-bottom:2px}
+.prose table,.tab{border-collapse:collapse;display:block;overflow-x:auto;margin:6px 0 14px;font-size:14px;max-width:100%}
+.prose th,.prose td{border-bottom:1px solid var(--line);padding:6px 12px 6px 0;text-align:left;vertical-align:top;white-space:nowrap}
+.prose th{font-weight:500;color:var(--muted)}
+.prose table.lg{display:table;width:100%;max-width:100%;table-layout:fixed}
+.prose .lg th:nth-child(1){width:2.2em}.prose .lg th:nth-child(2){width:41%}.prose .lg th:nth-child(3){width:17%}.prose .lg th:nth-child(4){width:20%}
+.prose .lg td{white-space:normal;font-size:14px;padding:8px 12px 8px 0}
+.prose .lg td:first-child{color:var(--muted)}
+.prose .lg code{white-space:normal;overflow-wrap:anywhere}
+.st{font-weight:500}
+.st.ok{color:var(--ok)}
+.st.fix{color:var(--acc)}
+.st.dec{color:var(--ko)}
+.indice{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:baseline;margin:28px 0 0;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.indice b{margin-right:6px}
+.indice a{font-size:14px;color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line)}
+.indice a:hover{border-bottom-color:var(--acc)}
+.prima{margin-top:30px;border-top:2px solid var(--ink);padding-top:12px}
+.prima h3{font-size:20px;margin:0 0 4px}
+.voce{padding:12px 0;border-bottom:1px solid var(--line);max-width:80ch}
+.voce h4{margin:0 0 4px;font-size:16px}
+.voce p{margin:0 0 8px}
+.passi{display:flex;flex-direction:column;gap:40px;margin-top:34px}
+.passo{border-top:1px solid var(--line);padding-top:16px;scroll-margin-top:12px}
+.passo h3{font-size:22px;letter-spacing:-.01em;margin:0 0 6px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.pn{font:500 14px Geist,system-ui,sans-serif;color:var(--acc);font-variant-numeric:tabular-nums}
+.intro{margin:0 0 12px;max-width:76ch}
+.listing{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:8px 0}
+.listing .ln{font:13.5px/1.6 "Geist Mono",ui-monospace,monospace;overflow-x:auto;min-width:0}
+.listing .ln span{white-space:pre}
+.hid{color:var(--muted);font-style:normal;white-space:normal}
+.ann{margin:2px 14px 10px 3.4em;padding:6px 12px;border-left:3px solid var(--acc);background:var(--panel);border-radius:0 6px 6px 0;font-size:15px;line-height:1.55;max-width:80ch}
+.pq{margin:12px 0 0;display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:12px;max-width:84ch}
+.prova,.err{margin-top:16px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--panel)}
+.err{border-color:color-mix(in srgb,var(--ko) 45%,var(--line))}
+.ph{font-size:13px;font-weight:500;color:var(--muted);margin:2px 0 6px}
+.err p{margin:0 0 8px;max-width:80ch}
+pre.pc,pre.out{white-space:pre;padding:8px 12px;font:13px/1.55 "Geist Mono",ui-monospace,monospace}
+pre.out{background:transparent;border-style:dashed;color:var(--ink)}
+.prova pre+.ph{margin-top:10px}
+.pezzi{display:flex;flex-direction:column;gap:30px;margin-top:30px}
+.pz{border-top:1px solid var(--line);padding-top:14px}
+.codehead{display:flex;justify-content:space-between;gap:12px;font:500 13px "Geist Mono",monospace;color:var(--muted);margin-bottom:6px}
+.codehead b{color:var(--ink);font-weight:500}
+pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:6px;overflow-x:auto;padding:8px 0;font:13.5px/1.6 "Geist Mono",ui-monospace,monospace}
+.ln{display:flex;white-space:pre;min-width:max-content;padding-right:14px}
+.ln em{font-style:normal;width:3.4em;flex:none;text-align:right;padding-right:12px;color:var(--muted);opacity:.7;user-select:none}
+.showcode{font:inherit;font-size:14px;border:1px dashed var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:12px;width:100%;cursor:pointer;text-align:left}
+.spieg{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:12px;max-width:76ch}
+.spieg p{margin:0;display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:12px}
+.hljs-keyword,.hljs-literal{color:var(--k1)}
+.hljs-string{color:var(--k2)}
+.hljs-number{color:var(--k3)}
+.hljs-comment{color:var(--k4);font-style:italic}
+.hljs-built_in,.hljs-title{color:var(--acc)}
+.verif{margin-top:36px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.verif h3,.dom h3{margin:0 0 8px;font-size:20px}
+.verif p{margin:0 0 10px;max-width:72ch}
+.pw{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pw input{font:500 16px "Geist Mono",monospace;text-transform:uppercase;width:9em;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--code);color:var(--ink)}
+.btn{font:500 15px Geist,system-ui,sans-serif;border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:6px;padding:9px 16px;cursor:pointer;min-height:44px}
+.btn.ghost{background:transparent;color:var(--ink)}
+.btn:focus-visible,.pw input:focus-visible,.showcode:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.msg{font-size:15px}
+.msg.ok{color:var(--ok);font-weight:500}
+.msg.ko{color:var(--ko)}
+.dom{margin-top:32px}
+.prose>p.eq,.prose>p.cmd{max-width:100%}
+.prose table.rt td,.prose table.rt th{white-space:normal;min-width:8em;padding-right:14px}
+.prose table.rt td:first-child{font-weight:500}
+.prose table.rt code{white-space:nowrap}
+.rifs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;font-size:14px}
+.rifs b{font-weight:500;color:var(--muted);margin-right:4px}
+.rifs button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 10px;cursor:pointer;min-height:36px}
+.rifs button.cur{border-color:var(--acc);color:var(--acc);font-weight:500}
+.rifs button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.mentor{margin:18px 0 6px;padding:14px 18px;border:1px solid var(--line);border-left:4px solid var(--ink);border-radius:0 10px 10px 0;background:var(--panel);max-width:80ch}
+.mentor h3{margin:0 0 6px;font-size:18px;letter-spacing:-.01em}
+.mentor p,.mentor ul,.mentor ol{margin:0 0 8px}
+.mentor li{margin-bottom:4px}
+.mentor.fine{border-left-color:var(--ok);margin-top:36px}
+.ragion{margin-top:26px}
+.ragion>h3.rt{font-size:20px;margin:0 0 6px}
+.tu{margin:0 0 12px;padding:10px 14px;border:2px dashed var(--acc);border-radius:8px;max-width:84ch}
+.tu b{display:block;margin-bottom:4px;color:var(--acc)}
+.tu p,.tu ol,.tu ul{margin:4px 0}
+.prose details.app{max-width:none;margin-top:28px;border-top:2px solid var(--ink);border-bottom:0}
+.prose details.app>summary{font-size:18px}
+.dove{margin:0 0 12px;display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:12px;max-width:84ch;padding:10px 12px;background:var(--acc-soft);border-radius:8px}
+.dove b{font-weight:700}
+.listing.old{opacity:.78;border-style:dashed}
+.codehead span.tag{color:var(--acc)}
+@media(max-width:640px){.dove{grid-template-columns:minmax(0,1fr);gap:2px}}
+details{border-bottom:1px solid var(--line);padding:10px 0;max-width:76ch}
+summary{cursor:pointer;font-weight:500}
+details p{margin:8px 0 0}
+.nav{display:flex;justify-content:space-between;gap:12px;margin-top:36px;flex-wrap:wrap}
+.extra{margin-top:28px}
+.muted{color:var(--muted)}
+.fig{position:relative;height:290px;margin:18px 0 8px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.fig svg text{paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.flow{display:flex;flex-direction:column;gap:6px;margin:18px 0}
+.flow div{border:1.5px solid var(--ink);border-radius:8px;padding:8px 12px;background:var(--panel)}
+.flow div.sac{border-color:var(--acc);background:var(--acc-soft)}
+.flow span{font:13px "Geist Mono",monospace;color:var(--muted);padding-left:14px}
+@media(max-width:640px){.listing .ln span{white-space:pre-wrap;overflow-wrap:anywhere}.ann{margin-left:12px}.pq{grid-template-columns:minmax(0,1fr);gap:2px}.prose .lg thead{display:none}.prose .lg tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.prose .lg td{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px;border:0;padding:2px 0}.prose .lg td::before{content:attr(data-l);color:var(--muted)}.prose .lg code{white-space:normal}.tick{height:50px}.tick span{font-size:13px}.groups{display:none}.groups-txt{display:block}.lvhead{grid-template-columns:minmax(0,1fr)}.readout{align-items:flex-start}.spieg p{grid-template-columns:minmax(0,1fr);gap:2px}}
+@media(prefers-reduced-motion:no-preference){.tick.cur::before{transition:left .2s}}
+</style>
+
+<div class="band"><div class="top">
+  <div><h1>Il tuo SAC</h1><p class="lead">Il Soft Actor-Critic che regola smorzamento e forza aggiunta del tuo controllore di ammettenza, costruito un passo alla volta nei tuoi file: dove scrivere, cosa scrivere, perché, e come controllare che funzioni.</p></div>
+  <div class="readout"><div class="big"><b id="nDone">0</b> / 17 livelli superati</div>
+    <label class="tog" for="hide"><input type="checkbox" id="hide"> Nascondi il codice: provo prima da solo</label></div>
+</div></div>
+<div class="band"><div class="scalewrap">
+  <div class="scale" id="scale" role="group" aria-label="Livelli"></div>
+  <div class="groups" aria-hidden="true"><div style="grid-column:1/3">Quadro</div><div style="grid-column:3/4">Sim.</div><div style="grid-column:4/9">Ambiente</div><div style="grid-column:9/16">Agente</div><div style="grid-column:16/19">Training</div></div>
+  <p class="groups-txt">0–1 quadro · 2 simulatore · 3–7 ambiente · 8–14 agente · 15–17 training</p>
+  <nav class="rifs" id="rifs" aria-label="Pagine di riferimento"></nav>
+</div></div>
+<div class="band"><main id="lv" aria-live="polite"></main></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+{
+const LV = __DATI__;
+const KEY = "il-tuo-sac-v1";
+let st = {done: [], hide: false};
+try { st = Object.assign(st, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const $ = (id) => document.getElementById(id);
+let cur = 0;
+const visti = new Set();
+const etic = (l) => l.rif ? esc(l.etichetta) : l.n;
+
+function hl(line) {
+  try { if (window.hljs) return hljs.highlight(line, {language: "python", ignoreIllegals: true}).value; } catch (e) {}
+  return esc(line);
+}
+function blockHL(code) { return code.split("\n").map(hl).join("\n"); }
+function listing(p, hide) {
+  return p.righe.map(r => '<div class="ln"><em>' + r.n + '</em><span>' + (hide && r.code.trim() ? '<i class="hid">' + (r.code.trim().startsWith('#') ? '(commento)' : 'scrivi tu la riga ' + r.n) + '</i>' : hl(r.code)) +
+    '</span></div>' + (r.ann ? '<div class="ann">' + r.ann + '</div>' : '')).join("");
+}
+function passoHTML(p, i) {
+  let h = '<section class="passo" id="passo-' + p.num.replace(".", "-") + '"><h3><span class="pn">Passo ' + p.num + '</span>' + esc(p.titolo) + '</h3>';
+  if (p.intro) h += '<p class="intro">' + p.intro + '</p>';
+  if (p.dove) h += '<p class="dove"><b>Dove</b><span>' + p.dove + '</span></p>';
+  const nascosto = st.hide || (p.prova_tu && !visti.has(p.num));
+  if (p.prova_tu) h += '<div class="tu"><b>Prima prova tu</b><div>' + p.prova_tu + '</div></div>';
+  if (p.prima) h += '<div class="codehead"><b>' + esc(p.f) + '</b><span>adesso nel tuo file, righe ' + p.prima.a + (p.prima.b > p.prima.a ? '–' + p.prima.b : '') + '</span></div><div class="listing old">' +
+    p.prima.righe.map(r => '<div class="ln"><em>' + r.n + '</em><span>' + hl(r.code) + '</span></div>').join("") + '</div><div style="height:12px"></div>';
+  if (p.f) h += '<div class="codehead"><b>' + esc(p.f) + '</b><span' + (p.prima ? ' class="tag">diventa, righe ' : '>righe ') + p.a + (p.b > p.a ? '–' + p.b : '') + '</span></div><div class="listing" data-i="' + i + '">' +
+    listing(p, nascosto) + '</div>' + (nascosto ? '<button class="showcode" data-i="' + i + '" data-num="' + p.num + '">' + (p.prova_tu ? 'Ho scritto le mie righe: mostrami la soluzione' : 'Mostra il codice di questo passo') + '</button>' : '');
+  if (p.perche) h += '<p class="pq"><b>Perché</b><span>' + p.perche + '</span></p>';
+  if (p.quando) h += '<p class="pq"><b>Quando gira</b><span>' + p.quando + '</span></p>';
+  if (p.prova) h += '<div class="prova"><div class="ph">Prova · ' + (p.prova.shell ? 'nel terminale, dalla cartella del progetto' :
+    'salvalo come prova.py nella cartella del progetto e lancia $PY prova.py') + '</div><pre class="pc">' + (p.prova.shell ? '$ ' + esc(p.prova.code) : blockHL(p.prova.code)) +
+    '</pre><div class="ph">Deve uscire</div><pre class="out">' + esc(p.prova.out) + '</pre></div>';
+  if (p.errore) h += '<div class="err"><div class="ph">Se sbagli</div><p>' + p.errore.desc + '</p>' + (p.errore.code ? '<pre class="pc">' + blockHL(p.errore.code) +
+    '</pre><div class="ph">Esce</div><pre class="out">' + esc(p.errore.out) + '</pre>' : '') + '</div>';
+  return h + '</section>';
+}
+function primaHTML(l) {
+  if (!l.prima.length) return '';
+  return '<section class="prima"><h3>Prima di cominciare: le parole nuove di questo livello</h3>' + l.prima.map(v => '<div class="voce"><h4>' + v.termine + '</h4><p>' +
+    v.spiegazione + '</p>' + (v.codice ? '<pre class="pc">' + blockHL(v.codice) + '</pre><pre class="out">' + esc(v.uscita) + '</pre>' : '') + '</div>').join("") + '</section>';
+}
+function renderScale() {
+  $("rifs").innerHTML = '<b>Riferimenti</b>' + LV.filter(l => l.rif).map(l => '<button data-n="' + l.n + '" class="' + (l.n === cur ? 'cur' : '') + '">' + esc(l.etichetta) + ' · ' + esc(l.titolo) + '</button>').join("");
+  $("rifs").querySelectorAll("button").forEach(b => b.onclick = () => go(+b.dataset.n));
+  $("scale").innerHTML = LV.filter(l => !l.rif).map(l => '<button class="tick' + (st.done.includes(l.n) ? " done" : "") + (l.n === cur ? " cur" : "") +
+    '" data-n="' + l.n + '" aria-label="Livello ' + l.n + ': ' + esc(l.titolo) + '"' + (l.n === cur ? ' aria-current="step"' : '') +
+    '><span>' + l.n + '</span><i></i></button>').join("");
+  $("scale").querySelectorAll(".tick").forEach(b => b.onclick = () => go(+b.dataset.n));
+  $("nDone").textContent = st.done.filter(n => n > 0).length;
+}
+function render() {
+  const l = LV[cur];
+  let h = '<section class="lvhead"><div class="lvnum">' + (l.rif ? esc(l.etichetta) : l.n) + '</div><div><h2>' + esc(l.titolo) + '</h2><p class="sub">' + esc(l.sotto) +
+    '</p>' + (l.file ? '<span class="chip">' + esc(l.file) + '</span>' : '') + '</div></section>';
+  if (l.n === 0) h += '<div class="fig" id="fig"></div><div class="flow" id="flow" hidden></div>';
+  if (l.dove_siamo) h += '<section class="mentor"><h3>' + (l.rif ? 'A cosa serve' : 'Dove siamo') + '</h3>' + l.dove_siamo + '</section>';
+  if (l.teoria) h += '<div class="prose ragion">' + (l.n > 0 && !l.rif ? '<h3 class="rt">Il ragionamento</h3>' : '') + l.teoria + '</div>';
+  h += primaHTML(l);
+  if (l.passi.length) {
+    h += '<nav class="indice" aria-label="Passi del livello"><b>I passi</b>' + l.passi.map(p => '<a href="#livello-' + l.n + '" data-p="passo-' + p.num.replace(".", "-") + '">' + p.num + ' ' + esc(p.titolo) + '</a>').join("") + '</nav>';
+    h += '<div class="passi">' + l.passi.map(passoHTML).join("") + '</div>';
+  }
+  if (l.extra) h += '<div class="extra prose">' + l.extra + '</div>';
+  if (l.alla_fine) h += '<section class="mentor fine"><h3>Cosa hai adesso</h3>' + l.alla_fine + '</section>';
+  if (l.n > 0 && !l.rif) {
+    const done = st.done.includes(l.n);
+    h += '<section class="verif"><h3>Verifica</h3>' + l.verifica + '<p class="cmd">cd ~/Scrivania/Robotics/project_1.1\n./studio_sac/verifica ' + l.n + '</p>' +
+      '<form class="pw" id="pwf"><label for="pw">Parola d\'ordine</label><input id="pw" autocomplete="off" maxlength="5" placeholder="ABCDE"' + (done ? ' value="' + l.parola + '"' : '') +
+      '><button class="btn" type="submit">Controlla</button><span class="msg' + (done ? ' ok' : '') + '" id="pwmsg">' + (done ? 'Livello superato.' : '') + '</span></form></section>';
+  }
+  if (l.domande.length) h += '<section class="dom"><h3>Domande</h3>' + l.domande.map(q => '<details><summary>' + esc(q[0]) + '</summary><p>' + esc(q[1]) + '</p></details>').join("") + '</section>';
+  h += '<nav class="nav">' + (cur > 0 ? '<button class="btn ghost" id="prev">← ' + etic(LV[cur - 1]) + ' · ' + esc(LV[cur - 1].titolo) + '</button>' : '<span></span>') +
+    (cur < LV.length - 1 ? '<button class="btn" id="next">' + etic(LV[cur + 1]) + ' · ' + esc(LV[cur + 1].titolo) + ' →</button>' : '') + '</nav>';
+  $("lv").innerHTML = h;
+  $("lv").querySelectorAll(".showcode").forEach(b => b.onclick = () => { visti.add(b.dataset.num); $("lv").querySelector('.listing[data-i="' + b.dataset.i + '"]').innerHTML = listing(l.passi[+b.dataset.i], false); b.remove(); });
+  $("lv").querySelectorAll(".indice a").forEach(a => a.onclick = (e) => { e.preventDefault(); const el = document.getElementById(a.dataset.p); if (el) el.scrollIntoView({behavior: "smooth", block: "start"}); });
+  if ($("prev")) $("prev").onclick = () => go(cur - 1);
+  if ($("next")) $("next").onclick = () => go(cur + 1);
+  if ($("pwf")) $("pwf").onsubmit = (e) => {
+    e.preventDefault();
+    const v = $("pw").value.trim().toUpperCase(), m = $("pwmsg");
+    if (v === l.parola) { if (!st.done.includes(l.n)) st.done.push(l.n); save(); m.className = "msg ok"; m.textContent = "Livello superato."; renderScale(); }
+    else { m.className = "msg ko"; m.textContent = v ? "Non è questa: rilancia la verifica e copia la parola che stampa." : "Scrivi la parola che stampa la verifica."; }
+  };
+  if (l.n === 0) drawFig();
+  renderScale();
+}
+function go(n) {
+  cur = Math.max(0, Math.min(LV.length - 1, n));
+  if (location.hash !== "#livello-" + cur) history.replaceState(null, "", "#livello-" + cur);
+  render();
+  window.scrollTo({top: 0});
+}
+
+const ST = [["Paziente", "tissue.py"], ["Sensore + coda", "ft_sensor.py"], ["Ammettenza", "step(), blocco 3"], ["IK + PD", "coppie ai giunti"], ["Robot", "MuJoCo, 1 ms"]];
+let figRO = null;
+function drawFig() {
+  const box = $("fig"), flow = $("flow");
+  if (!box) return;
+  const draw = () => {
+    const W = box.clientWidth;
+    if (W < 640) {
+      box.hidden = true; flow.hidden = false;
+      flow.innerHTML = '<div>Paziente · tissue.py</div><span>↓ la forza della pelle</span><div>Sensore + coda · ft_sensor.py</div><span>↓ F misurata, ritardata</span>' +
+        '<div class="sac"><b>SAC · actor</b><br>ogni 10 ms: 54 numeri → a_B, a_F</div><span>↓ B_d = B_nom·(1 + 0.2·a_B), F_add = 1 N·a_F</span>' +
+        '<div>Ammettenza · step(), blocco 3</div><span>↓ velocità verso la pelle</span><div>IK + PD · coppie ai giunti</div><span>↓</span><div>Robot · MuJoCo, 1 ms</div><span>↺ la sonda preme sulla pelle</span>';
+      return;
+    }
+    box.hidden = false; flow.hidden = true;
+    const H = box.clientHeight, m = 8, gap = 30, bw = (W - 2 * m - 4 * gap) / 5, bh = 62, y = 160;
+    const x = (i) => m + i * (bw + gap);
+    const T = (tx, ty, s, st, anc) => '<text x="' + tx.toFixed(1) + '" y="' + ty.toFixed(1) + '"' + (anc ? ' text-anchor="' + anc + '"' : '') + ' style="' + st + '">' + esc(s) + '</text>';
+    const name = "fill:var(--ink);font:500 14px Geist,system-ui,sans-serif", file = "fill:var(--muted);font:13px 'Geist Mono',monospace", lab = "fill:var(--ink);font:13px Geist,system-ui,sans-serif";
+    let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Anello di controllo: paziente, sensore con coda di ritardo, ammettenza, IK e PD, robot; il SAC legge la forza misurata e regola smorzamento e forza aggiunta dell\'ammettenza">' +
+      '<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink)"/></marker>' +
+      '<marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--acc)"/></marker></defs>';
+    ST.forEach((t, i) => {
+      s += '<rect x="' + x(i).toFixed(1) + '" y="' + y + '" width="' + bw.toFixed(1) + '" height="' + bh + '" rx="8" style="fill:var(--panel);stroke:var(--ink);stroke-width:1.5"/>';
+      s += T(x(i) + bw / 2, y + 26, t[0], name, "middle") + T(x(i) + bw / 2, y + 46, t[1], file, "middle");
+      if (i < 4) s += '<line x1="' + (x(i) + bw + 3).toFixed(1) + '" y1="' + (y + bh / 2) + '" x2="' + (x(i + 1) - 3).toFixed(1) + '" y2="' + (y + bh / 2) + '" style="stroke:var(--ink);stroke-width:1.5" marker-end="url(#ar)"/>';
+    });
+    const yb = y + bh + 34;
+    s += '<path d="M' + (x(4) + bw / 2).toFixed(1) + ',' + (y + bh + 2) + ' V' + yb + ' H' + (x(0) + bw / 2).toFixed(1) + ' V' + (y + bh + 4) + '" style="fill:none;stroke:var(--ink);stroke-width:1.5" marker-end="url(#ar)"/>';
+    s += T((x(0) + x(4) + bw) / 2, yb - 8, "la sonda preme sulla pelle, la pelle risponde: 1000 volte al secondo", lab, "middle");
+    const sx = x(1) + bw * 0.5, ex = x(2) + bw * 0.5, sy = 14, sh = 64, sw = Math.max(ex - sx + 60, 280), scx = (sx + ex) / 2;
+    s += '<rect x="' + (scx - sw / 2).toFixed(1) + '" y="' + sy + '" width="' + sw.toFixed(1) + '" height="' + sh + '" rx="8" style="fill:var(--acc-soft);stroke:var(--acc);stroke-width:2"/>';
+    s += T(scx, sy + 27, "SAC · actor", "fill:var(--ink);font:700 15px Geist,system-ui,sans-serif", "middle") + T(scx, sy + 48, "ogni 10 ms: 54 numeri in, 2 fuori", file, "middle");
+    s += '<line x1="' + sx.toFixed(1) + '" y1="' + (y - 2) + '" x2="' + sx.toFixed(1) + '" y2="' + (sy + sh + 4) + '" style="stroke:var(--acc);stroke-width:2" marker-end="url(#ao)"/>';
+    s += '<line x1="' + ex.toFixed(1) + '" y1="' + (sy + sh) + '" x2="' + ex.toFixed(1) + '" y2="' + (y - 4) + '" style="stroke:var(--acc);stroke-width:2" marker-end="url(#ao)"/>';
+    s += T(sx - 6, y - 18, "F misurata, ritardata", lab, "end") + T(ex + 6, y - 34, "B_d ±20 %", lab) + T(ex + 6, y - 16, "F_add ±1 N", lab);
+    box.innerHTML = s + '</svg>';
+  };
+  if (figRO) figRO.disconnect();
+  figRO = new ResizeObserver(draw); figRO.observe(box); draw();
+}
+
+$("hide").checked = !!st.hide;
+$("hide").onchange = (e) => { st.hide = e.target.checked; save(); render(); };
+const fromHash = () => { const m = /^#livello-(\d+)$/.exec(location.hash); return m ? +m[1] : null; };
+window.addEventListener("hashchange", () => { const n = fromHash(); if (n !== null && n !== cur) { cur = Math.min(n, LV.length - 1); render(); } });
+const h0 = fromHash();
+cur = h0 !== null ? Math.min(h0, LV.length - 1) : 0;
+render();
+}
+</script>

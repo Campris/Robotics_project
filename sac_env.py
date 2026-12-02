@@ -1,7 +1,14 @@
 """
 Ambiente Gymnasium attorno ad AdmittanceSim: il SAC modula lo smorzamento (+-20 %) e aggiunge una forza
 all'ingresso dell'ammettenza. Un passo di policy = N_SIM passi di simulazione da 1 ms (100 Hz).
-Lo scrivi tu, un livello alla volta (dal 3 al 6). Verifica: ./verifica_progetto 3, 4, 5, 6.
+
+Osservazione (cosa vede l'actor, e anche i critic): la forza e' quella MISURATA, cioe' ritardata e rumorosa
+    [ finestra di e_F (N_WIN medie da 10 ms) / E_SCALE,  dF/dt / DFDT_SCALE,  v_in / V_SCALE,  a_B prec.,  a_F prec. ]
+Azione a in [-1, 1]^2:   B_d = B_nom * (1 + B_RANGE * a_B)      F_add = F_ADD_MAX * a_F
+Reward (sulla forza VERA): meno la somma pesata di errore, sovrappressione, oscillazione, scatti delle azioni,
+perdita di contatto.
+V_CONTACT e' la stessa per tutto un training: 0.02 m/s nel primo, 0.05 m/s nel secondo (si cambia qui sotto).
+Lo scrivi tu, un livello alla volta (dal 3 al 6), seguendo studio_sac/guida.html. Verifica: ./studio_sac/verifica 3 ... 6.
 """
 from collections import deque
 
@@ -14,43 +21,41 @@ from ft_sensor import randomize_delay
 from tissue import P_CONTRACTED, StiffnessMap, randomize_gaussian_events, randomize_patient
 
 # ===================================================================== LIVELLO 3: le costanti
-# TODO: RAND_V_CONTACT, V_CONTACT_RANGE, SCAN_LINE, EPISODE_S, N_SIM, N_WIN   (il problema)
-# TODO: B_RANGE, F_ADD_MAX                                                 (l'azione)
-# TODO: E_SCALE, DFDT_SCALE, V_SCALE                                       (scale dell'osservazione)
-# TODO: R_E_SCALE, R_DFDT_SCALE, W_ERR, W_OVER, W_OSC, W_DA, W_LOSS, F_LOSS (reward)
+# TODO: V_CONTACT, SCAN_LINE, EPISODE_S, N_SIM, N_WIN                         (il problema)
+# TODO: B_RANGE, F_ADD_MAX                                                   (l'azione)
+# TODO: E_SCALE, DFDT_SCALE, V_SCALE                                         (scale dell'osservazione)
+# TODO: R_E_SCALE, R_DFDT_SCALE, W_ERR, W_OVER, W_OSC, W_DA, W_LOSS, F_LOSS   (reward)
 
 
 class AdmittanceEnv(gym.Env):
     metadata = {"render_modes": []}
 
     # ================================================================= LIVELLO 3: i due spazi
-    def __init__(self, rand_v_contact=RAND_V_CONTACT, episode_s=EPISODE_S):
-        super().__init__()
-        # TODO: self.rand_v_contact, self.episode_s, self.action_space, self.observation_space, self.sim = None
+    def __init__(self, v_contact=V_CONTACT, episode_s=EPISODE_S):
+        # TODO: super().__init__(); self.v_contact, self.episode_s, self.action_space, self.observation_space, self.sim = None
         raise NotImplementedError("LIVELLO 3: AdmittanceEnv.__init__")
 
     # ================================================================= LIVELLO 4: l'inizio di un episodio
     def reset(self, seed=None, options=None):
         """Nuovo paziente (rigidezza, ritardo, sussulti), discesa e attesa finche' parte la scansione.
-        Restituisce (osservazione, info). options puo' fissare a mano k_tissue, delay_steps, events_seed, v_contact."""
-        super().reset(seed=seed)
-        # TODO
+        Restituisce (osservazione, info). options puo' fissare a mano k_ant e k_lat, delay_steps, events_seed."""
+        # TODO: generatore, parametri, simulazione, estrazioni, opzioni, discesa, memoria fra i passi
         raise NotImplementedError("LIVELLO 4: AdmittanceEnv.reset")
 
     # ================================================================= LIVELLO 4: cosa vede l'actor
     def _obs(self, dfdt):
-        """Vettore di N_WIN + 5 numeri float32: finestra di e_F, dF/dt, v_in, V_CONTACT, azione precedente (tutti scalati)."""
-        # TODO
+        """Vettore di N_WIN + 4 = 54 numeri float32: finestra di e_F, dF/dt, v_in, azione precedente (tutti scalati)."""
+        # TODO: finestra / E_SCALE, poi dF/dt, v_in, azione precedente (scalati)
         raise NotImplementedError("LIVELLO 4: AdmittanceEnv._obs")
 
     # ================================================================= LIVELLO 5: un passo di policy
     def step(self, action):
         """Applica l'azione per N_SIM ms. Restituisce (obs, reward, terminated, truncated, info)."""
-        # TODO
+        # TODO: azione -> manopole, 10 ms con la rampa, forze, finestra, reward, osservazione, fine
         raise NotImplementedError("LIVELLO 5: AdmittanceEnv.step")
 
     # ================================================================= LIVELLO 6: il voto del passo
     def _reward(self, fn, a):
         """fn: forza VERA dei 10 ms appena simulati; a: azione appena usata. Restituisce (reward, termini)."""
-        # TODO
+        # TODO: errore, sovrappressione, derivata; cinque costi; meno la somma pesata
         raise NotImplementedError("LIVELLO 6: AdmittanceEnv._reward")

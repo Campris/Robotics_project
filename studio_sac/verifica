@@ -1,0 +1,3 @@
+#!/bin/sh
+# Verifica di un livello del percorso «Il tuo SAC»:  ./studio_sac/verifica N   (dalla cartella del progetto)
+exec "$HOME/Scrivania/Robotics/ppo-minecraft/venv/bin/python" "$(dirname "$0")/verifica.py" "$@"

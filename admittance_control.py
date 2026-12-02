@@ -517,6 +517,11 @@ class AdmittanceSim:
         # ATTENZIONE: se cambi M_D o K_HAT dopo la costruzione, ricalcola self.B_nom.
         # DOVE: step() BLOCCO 2 -> B_d -> adm.step(F, B_d) (BLOCCO 3); log "Bd".
         self.B_nom = max(2.0 * np.sqrt(self.p.M_D * self.p.K_HAT), self.p.B_MIN)
+        # COSA: due attributi che step() legge a ogni ms e che l'ambiente del SAC (sac_env.py) riscrive ogni 10 ms.
+        #       Con 1.0 e 0.0 la simulazione resta identica a prima: moltiplicare per 1 e sommare 0 sono esatti.
+        # DOVE: step() BLOCCO 2 (B_d = B_nom * b_factor) e BLOCCO 3 (F_add all'ingresso dell'ammettenza).
+        self.b_factor = 1.0 
+        self.F_add = 0.0
         # COSA: il riferimento di giunto parte UGUALE ai giunti veri: nessun salto di coppia al primo passo.
         # DOVE: step() BLOCCHI 5 (integrato) e 6 (PD).
         self.q_ref = d.qpos[:m.nv].copy()                       # riferimento di giunto (integrato da q_dot)
@@ -627,9 +632,8 @@ class AdmittanceSim:
         F_des_eff = rho * p.F_DES
 
         # ---------------------------------------------------------------- BLOCCO 2: smorzamento critico
-        # COSA: B_d costante = B_nom (calcolato in __init__). L'agente SAC lo modulera' di +-20 % e sommera' una
-        #       forza correttiva all'ingresso dell'ammettenza.  DOVE: adm.step (BLOCCO 3), log "Bd".
-        B_d = self.B_nom
+        # COSA: B_d modulato dal b_factor = B_nom (calcolato in __init__). L'agente SAC lo modulera' di +-20 % 
+        B_d = self.B_nom*self.b_factor  # smorzamento critico modulato dall'agente SAC
 
         # ---------------------------------------------------------------- BLOCCO 4a: traiettoria XY
         # COSA: obiettivo del planner (array nuovo a ogni chiamata, quindi si puo' modificare).
@@ -651,8 +655,8 @@ class AdmittanceSim:
         F_virt = K_d * e_in                                     # forza virtuale della molla (0 a contatto)
         # COSA: errore di forza: > 0 = premo troppo poco -> la punta deve avanzare.
         e_F = F_des_eff - F_meas                                # errore di forza
-        # COSA: integra M_d v' + B_d v = F_virt + e_F per un passo -> nuova velocita' verso la pelle.
-        v_in = self.adm.step(F_virt + e_F, B_d)
+        # COSA: integra M_d v' + B_d v = F_virt + e_F +f_add per un passo -> nuova velocita' verso la pelle.
+        v_in = self.adm.step(F_virt + e_F+ self.F_add, B_d)
         # COSA: limite superiore di velocita' per questa distanza/forza.
         v_lim = self.schedule.v_in_max(dist, F_meas)
         # COSA: limita v_in in [-V_RETRACT, v_lim] e lo riscrive nello stato (anti-windup).

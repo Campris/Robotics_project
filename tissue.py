@@ -146,7 +146,45 @@ def randomize_stiffness(tissue, rng, k_range=K_TISSUE_RANGE):
     tissue.k_eq = float(rng.uniform(*k_range))
     return dict(k_tissue=tissue.k_eq)
 
+# --------------------------------------------------------------------------
+# Pazienti: mappe di rigidezza fatte SOLO di valori misurati in vivo sull'addome
+# --------------------------------------------------------------------------
+K_ANT_RANGE = (410.0 , 560.0)    # [N/m] addome anteriore (linea alba e retto), a riposo
+K_LAT_RANGE = (620.0 , 1000.0)   # [N/m] addome laterale (obliqui), a riposo
+K_CONTRACTED_RANGE = (1600.0, 2200.0)    # [N/m] addome laterale (obliqui), contratti (non usato per randomization)
+Y_ANT, Y_LAT = 0.08, 0.12             # [m] |y| fino a Y_ANT anteriore, da Y_LAT laterale: IPOTESI anatomica (bordo
+                                      #     del retto dell'addome), non una misura di rigidezza
+P_CONTRACTED = 0.0                    # probabilita' di un paziente con l'addome contratto (da decidere)
 
+
+@dataclass
+class Stiffness_map:
+    """Rigidezza k(x, y) [N/m] di un paziente: k_ant vicino alla linea mediana (|y| <= y_ant), k_lat verso i fianchi
+    (|y| >= y_lat), raccordo min-jerk in mezzo. Non dipende da x: le misure sono solo dell'addome."""
+    k_ant: float
+    k_lat : float
+    y_ant: float = Y_ANT
+    y_lat: float = Y_LAT
+   
+    def __call__(self,x,y):
+        s = min_jerk((abs(y) - self.y_ant) / (self.y_lat - self.y_ant))  # s = 0 -> y = y_ant, s = 1 -> y = y_lat
+        return self.k_ant * (self.k_lat - self.k_ant) * s  # k(y) = k_ant + (k_lat - k_ant) * s, raccordo min-jerk
+    
+def randomize_patient(tissue, rng, p_contracted=P_CONTRACTED):
+    
+
+        if rng.uniform() < p_contracted:
+
+          k = float(rng.uniform(*K_CONTRACTED_RANGE))
+
+          tissue.stiff = Stiffness_map(k, k)
+
+          return dict(contratto=1, k_ant=k, k_lat=k)
+
+        tissue.stiff = Stiffness_map(float(rng.uniform(*K_ANT_RANGE)), float(rng.uniform(*K_LAT_RANGE)))
+
+        return dict(contratto=0, k_ant=tissue.stiff.k_ant, k_lat=tissue.stiff.k_lat)  
+   
 # --------------------------------------------------------------------------
 # Tessuto + contatto Hunt-Crossley
 # --------------------------------------------------------------------------
@@ -176,12 +214,13 @@ class Tissue:
     """
 
     def __init__(self, geom=None, k_eq=K_TISSUE_MEAN, breathing=None, events=None,
-                 n=1.5, alpha=1.5, delta_ref=0.008, eps=1e-4):
+                 n=1.5, alpha=1.5, delta_ref=0.008, eps=1e-4, stiff= None):
         self.geom = geom or TorsoGeometry()                      #questo or è per dire se nessuno me l'ha dato uso il default
         self.k_eq = float(k_eq)                                                    #rigidezza VERA del tessuto [N/m], uniforme (randomize_stiffness la cambia per episodio)
         self.breathing = breathing or Breathing()                                  #mod ello di respiro, default = Breathing() con parametri di default
         self.events = list(events or [])                                           # lista di eventi (vuota di default)
         self.n, self.alpha, self.delta_ref, self.eps = n, alpha, delta_ref, eps    # parametri del contatto (A6)
+        self.stiff = stiff
 
     # -- superficie --------------------------------------------------------
     def surface_height(self, x, y, t):
@@ -219,7 +258,7 @@ class Tissue:
         d = self.eps * np.logaddexp(0.0, delta_raw / self.eps)    # come max(0, delta_raw) ma senza spigolo (eps = 0.1 mm) ossia ln(1 + exp(delta_raw / eps)) * eps
         dd = sigmoid(delta_raw / self.eps) * ddelta_raw          # velocita' che conta solo a contatto (fuori = 0) nb: derivata di softplus = sigmoid(delta_raw / eps)
 
-        k_eq = self.k_eq                                         # rigidezza vera del tessuto (uniforme)
+        k_eq = self.stiff.k_ant if self.stiff else self.k_eq      # rigidezza vera del tessuto (uniforme)
         k = k_eq / (self.n * self.delta_ref ** (self.n - 1.0))  # k di Hunt-Crossley: a delta_ref la pendenza dF/d(delta) vale k_eq
         damping_factor = max(0.0, 1.0 + 1.5 * self.alpha * dd)   # >1 entra, <1 esce; mai <0 (niente forza che tira)
         fn = k * d**self.n * damping_factor                      # Hunt-Crossley: modulo della forza [N]
