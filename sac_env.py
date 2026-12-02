@@ -21,7 +21,11 @@ from ft_sensor import randomize_delay
 from tissue import P_CONTRACTED, StiffnessMap, randomize_gaussian_events, randomize_patient
 
 # ===================================================================== LIVELLO 3: le costanti
-# TODO: V_CONTACT, SCAN_LINE, EPISODE_S, N_SIM, N_WIN                         (il problema)
+V_CONTACT = 0.02  # m/s, velocita' di contatto proviamo con 4 cm/s
+EPISODE_S = 27.0  # s, durata di un episodio tempo calcolato per diagonale del paziente da (-0.16,-0.11) a (0.16,0.11) m con V_CONTACT  
+N_SIM = 10  # quanti millisecondi di simulazioine per ogni decisione dell'actor -> 100Hz
+N_WIN = 50  # quanti errori di forza passati nella finestra di osservazione (10 ms ciascuno) -> 0.5 s
+
 # TODO: B_RANGE, F_ADD_MAX                                                   (l'azione)
 # TODO: E_SCALE, DFDT_SCALE, V_SCALE                                         (scale dell'osservazione)
 # TODO: R_E_SCALE, R_DFDT_SCALE, W_ERR, W_OVER, W_OSC, W_DA, W_LOSS, F_LOSS   (reward)
@@ -32,9 +36,12 @@ class AdmittanceEnv(gym.Env):
 
     # ================================================================= LIVELLO 3: i due spazi
     def __init__(self, v_contact=V_CONTACT, episode_s=EPISODE_S):
-        # TODO: super().__init__(); self.v_contact, self.episode_s, self.action_space, self.observation_space, self.sim = None
-        raise NotImplementedError("LIVELLO 3: AdmittanceEnv.__init__")
-
+        super().__init__() #chiamo il costruttore della superclasse gym.Env
+        self.v_contact = v_contact #salvo su l'oggetto l'attributo v_contact
+        self.episode_s = episode_s #salvo su l'oggetto l'attributo episode_s
+        self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32) #spazio azione due numeri tra -1 e 1
+        self.observation_space = spaces.Box(low=-np.inf, high=np.inf, shape=(N_WIN + 4,), dtype=np.float32) #spazio osservazione 54 numeri 50 errori di forza + 4 numeri aggiuntivi dF/dt, v_in, azione precedente
+        self.sim = None #simulatore AdmittanceSim, inizializzato a None perche nasce in reset, qui si dichiara solo che esiste 
     # ================================================================= LIVELLO 4: l'inizio di un episodio
     def reset(self, seed=None, options=None):
         """Nuovo paziente (rigidezza, ritardo, sussulti), discesa e attesa finche' parte la scansione.
