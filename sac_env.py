@@ -7,7 +7,8 @@ Osservazione (cosa vede l'actor, e anche i critic): la forza e' quella MISURATA,
 Azione a in [-1, 1]^2:   B_d = B_nom * (1 + B_RANGE * a_B)      F_add = F_ADD_MAX * a_F
 Reward (sulla forza VERA): meno la somma pesata di errore, sovrappressione, oscillazione, scatti delle azioni,
 perdita di contatto.
-V_CONTACT e' la stessa per tutto un training: 0.02 m/s nel primo, 0.05 m/s nel secondo (si cambia qui sotto).
+V_CONTACT e' la stessa per tutto un training: 0.04 m/s (si cambia qui sotto; a 0.02 m/s il clamp fa da collo di bottiglia).
+Non e' la velocita' lungo la diagonale: e' il limite della velocita' lungo la normale (verso la pelle) quando c'e' contatto.
 Lo scrivi tu, un livello alla volta (dal 3 al 6), seguendo studio_sac/guida.html. Verifica: ./studio_sac/verifica 3 ... 6.
 """
 from collections import deque
@@ -23,7 +24,7 @@ from tissue import P_CONTRACTED, StiffnessMap, randomize_gaussian_events, random
 # ===================================================================== LIVELLO 3: le costanti
 V_CONTACT = 0.04  # m/s, velocita' di contatto proviamo con 4 cm/s
 SCAN_LINE = ((-0.16, -0.11), (0.16, 0.11))  # m, diagonale del paziente
-EPISODE_S = 27.0  # s, durata di un episodio tempo calcolato per diagonale del paziente da (-0.16,-0.11) a (0.16,0.11) m con V_CONTACT  
+EPISODE_S = 27.0  # s, durata di un episodio: diagonale di 0.388 m a SCAN_SPEED = 0.015 m/s = 25.9 s, piu' margine (non dipende da V_CONTACT)
 N_SIM = 10  # quanti millisecondi di simulazioine per ogni decisione dell'actor -> 100Hz
 N_WIN = 50  # quanti errori di forza passati nella finestra di osservazione (10 ms ciascuno) -> 0.5 s
 # ---- scale dell'osservazione (portano i numeri intorno a +-1) cerco di portare tutti i numeri intorno a +-1, perche' il SAC funziona meglio cosi
