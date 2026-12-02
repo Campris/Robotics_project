@@ -30,8 +30,10 @@ N_WIN = 50  # quanti errori di forza passati nella finestra di osservazione (10 
 E_SCALE = 0.2                         # [N]
 DFDT_SCALE = 5.0                      # [N/s]
 V_SCALE = 0.02                        # [m/s]
-# TODO: B_RANGE, F_ADD_MAX                                                   (l'azione)
-# TODO: E_SCALE, DFDT_SCALE, V_SCALE                                         (scale dell'osservazione)
+# ---- l'azione
+B_RANGE = 0.2                         # B_d = B_nom * (1 + 0.2 a_B): da x0.8 a x1.2
+F_ADD_MAX = 1.0                       # [N] F_add = 1 N * a_F, raccordata linearmente dentro i 10 ms                                                   (l'azione)
+                                  
 # TODO: R_E_SCALE, R_DFDT_SCALE, W_ERR, W_OVER, W_OSC, W_DA, W_LOSS, F_LOSS   (reward)
 
 
@@ -99,8 +101,27 @@ class AdmittanceEnv(gym.Env):
     # ================================================================= LIVELLO 5: un passo di policy
     def step(self, action):
         """Applica l'azione per N_SIM ms. Restituisce (obs, reward, terminated, truncated, info)."""
-        # TODO: azione -> manopole, 10 ms con la rampa, forze, finestra, reward, osservazione, fine
-        raise NotImplementedError("LIVELLO 5: AdmittanceEnv.step")
+        a = np.clip(np.asarray(action, dtype=np.float32), -1.0, 1.0) #clippo l'azione tra -1 e 1
+        sim = self.sim #prendo il simulatore dall'oggetto AdmittanceEnv
+        sim.b_factor = 1.0 + B_RANGE * float(a[0]) #modifico il fattore di smorzamento del simulatore
+        F_prev, F_new = sim.F_add, F_ADD_MAX * float(a[1]) #modifico la forza aggiuntiva del simulatore
+        for k in range(N_SIM): #faccio N_SIM passi di simulazione
+            sim.F_add = F_prev + (F_new - F_prev) * (k + 1) / N_SIM #raccordo linearmente la forza aggiuntiva
+            sim.step() #faccio un passo di simulazione
+        fn = np.asarray(sim.log["fn"][-N_SIM:], dtype=np.float32) #prendo le ultime N_SIM forze vere
+        fm = float(np.mean(sim.log["fmeas"][-N_SIM:])) #prendo la media delle ultime N_SIM forze misurate
+        dfdt_obs = (fm - self.fm_prev) / (N_SIM * 0.001) #calcolo la derivata della forza misurata
+        self.fm_prev = fm #aggiorno la forza misurata precedente
+        self.win.append(self.F_DES - fm) #aggiorno la finestra di error
+
+        reward, terms = self._reward(fn, a) #voto del passo, restituisce reward e termini per info
+ 
+        self.a_prev = a  #salvo l'azione precedente
+        obs = self._obs(dfdt_obs) #calcolo l'osservazione corrente
+        terminated = False #l'episodio non termina mai per il SAC, ma solo per timeout
+        truncated = sim.data.time - self.t_start >= self.episode_s - 1e-9 #l'episodio termina se il tempo di simulazione supera la durata dell'episodio
+        info = dict(self.info0, **terms, B_d=sim.log["Bd"][-1], F_add=sim.F_add) #info contiene le informazioni iniziali dell'ambiente, i termini del voto, il fattore di smorzamento e la forza aggiuntiva
+        return obs, reward, terminated, truncated, info #ritorn l'osservazione, il reward, se l'episodio e' terminato, se e' stato troncato e le informazioni
 
     # ================================================================= LIVELLO 6: il voto del passo
     def _reward(self, fn, a):
