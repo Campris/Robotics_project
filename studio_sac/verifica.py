@@ -150,7 +150,7 @@ def livello_3():
     m = env_mod()
     costanti(m, dict(EPISODE_S=27.0, N_SIM=10, N_WIN=50))
     ok(hasattr(m, "V_CONTACT"), "manca la costante V_CONTACT")
-    ok(m.V_CONTACT in (0.02, 0.05), f"V_CONTACT vale {m.V_CONTACT!r}: 0.02 per il primo training, 0.05 per il secondo")
+    ok(m.V_CONTACT in (0.02, 0.04, 0.05), f"V_CONTACT vale {m.V_CONTACT!r}: 0.04 (scelta del 2 dicembre), oppure 0.02 o 0.05")
     for k in ("RAND_V_CONTACT", "V_CONTACT_RANGE"):
         ok(not hasattr(m, k), f"{k} non serve piu': V_CONTACT non si estrae, e' fissa per tutto il training")
     env = m.AdmittanceEnv()

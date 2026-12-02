@@ -1,7 +1,10 @@
+import re
+import warnings
+from gymnasium.utils.env_checker import check_env
 from sac_env import AdmittanceEnv
-env = AdmittanceEnv()
-o, info = env.reset(seed=5)
-for k, v in info.items():
-    print(f"{k:13s} {v:.4f}")
-print("t_start", round(env.t_start, 3), "  forma", o.shape, o.dtype)
-print("finestra", o[:3], "...  ultimi 4:", o[50:])
+with warnings.catch_warnings(record=True) as avvisi:
+    warnings.simplefilter("always")
+    check_env(AdmittanceEnv(), skip_render_check=True)
+for a in avvisi:
+    print("avviso:", re.sub(r"\x1b\[[0-9;]*m", "", str(a.message))[:110])
+print("check_env: nessun errore")

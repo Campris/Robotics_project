@@ -112,7 +112,7 @@ class AdmittanceEnv(gym.Env):
         for k in range(N_SIM): #faccio N_SIM passi di simulazione
             sim.F_add = F_prev + (F_new - F_prev) * (k + 1) / N_SIM #raccordo linearmente la forza aggiuntiva
             sim.step() #faccio un passo di simulazione
-        fn = np.asarray(sim.log["fn"][-N_SIM:], dtype=np.float32) #prendo le ultime N_SIM forze vere
+        fn = np.asarray(sim.log["fn"][-N_SIM:]) #prendo le ultime N_SIM forze vere (float64: e' fisica, non va alla rete)
         fm = float(np.mean(sim.log["fmeas"][-N_SIM:])) #prendo la media delle ultime N_SIM forze misurate
         dfdt_obs = (fm - self.fm_prev) / (N_SIM * 0.001) #calcolo la derivata della forza misurata
         self.fm_prev = fm #aggiorno la forza misurata precedente
