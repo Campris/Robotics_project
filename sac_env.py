@@ -21,11 +21,15 @@ from ft_sensor import randomize_delay
 from tissue import P_CONTRACTED, StiffnessMap, randomize_gaussian_events, randomize_patient
 
 # ===================================================================== LIVELLO 3: le costanti
-V_CONTACT = 0.02  # m/s, velocita' di contatto proviamo con 4 cm/s
+V_CONTACT = 0.04  # m/s, velocita' di contatto proviamo con 4 cm/s
+SCAN_LINE = ((-0.16, -0.11), (0.16, 0.11))  # m, diagonale del paziente
 EPISODE_S = 27.0  # s, durata di un episodio tempo calcolato per diagonale del paziente da (-0.16,-0.11) a (0.16,0.11) m con V_CONTACT  
 N_SIM = 10  # quanti millisecondi di simulazioine per ogni decisione dell'actor -> 100Hz
 N_WIN = 50  # quanti errori di forza passati nella finestra di osservazione (10 ms ciascuno) -> 0.5 s
-
+# ---- scale dell'osservazione (portano i numeri intorno a +-1) cerco di portare tutti i numeri intorno a +-1, perche' il SAC funziona meglio cosi
+E_SCALE = 0.2                         # [N]
+DFDT_SCALE = 5.0                      # [N/s]
+V_SCALE = 0.02                        # [m/s]
 # TODO: B_RANGE, F_ADD_MAX                                                   (l'azione)
 # TODO: E_SCALE, DFDT_SCALE, V_SCALE                                         (scale dell'osservazione)
 # TODO: R_E_SCALE, R_DFDT_SCALE, W_ERR, W_OVER, W_OSC, W_DA, W_LOSS, F_LOSS   (reward)
@@ -46,14 +50,51 @@ class AdmittanceEnv(gym.Env):
     def reset(self, seed=None, options=None):
         """Nuovo paziente (rigidezza, ritardo, sussulti), discesa e attesa finche' parte la scansione.
         Restituisce (osservazione, info). options puo' fissare a mano k_ant e k_lat, delay_steps, events_seed."""
-        # TODO: generatore, parametri, simulazione, estrazioni, opzioni, discesa, memoria fra i passi
-        raise NotImplementedError("LIVELLO 4: AdmittanceEnv.reset")
+        super().reset(seed=seed) #prendo il reset da la superclasse gym.Env, che gestisce il seed
+        opt = options or {} #se options e' None, opt e' un dizionario vuoto
+        rng = self.np_random #rng e' il generatore di numeri casuali dell'ambiente gym
+        p = AdmittanceParams() #creo un oggetto AdmittanceParams
+        p.SCAN_PATTERN = "line" #pattern di scansione e' lineare
+        p.SCAN_START, p.SCAN_END = SCAN_LINE #inizio e fine della scansione sono definiti da SCAN_LINE
+        p.V_CONTACT = self.v_contact #velocita' di contatto e' quella
+        info = dict(v_contact=p.V_CONTACT) #info e' un dizionario con la velocita di contatto
+        
+        sim = AdmittanceSim(p, seed=int(rng.integers(2**31)))
+        info.update(randomize_patient(sim.tissue, rng, P_CONTRACTED))
+        info.update(randomize_delay(sim.ft, rng))
+        ev_rng = np.random.default_rng(opt["events_seed"]) if "events_seed" in opt else rng
+        sim.tissue.events, ev = randomize_gaussian_events(ev_rng, t_end=60.0)
+        info.update(ev)
+        if "k_ant" in opt:                          # paziente fissato a mano (valutazione e verifiche)
+            sim.tissue.stiff = StiffnessMap(float(opt["k_ant"]), float(opt["k_lat"]))
+            info.update(contratto=int(opt["k_ant"] == opt["k_lat"]), k_ant=float(opt["k_ant"]), k_lat=float(opt["k_lat"]))
+        if "delay_steps" in opt:     #delay fissato a mano (valutazione e verifiche)
+            sim.ft.set_delay(opt["delay_steps"])
+            info["delay_steps"] = int(opt["delay_steps"])
+            
+        while sim.traj.clock == 0.0 and sim.data.time < 15.0:   #controllo che la scansione parta entro 15 secondi, altrimenti errore
+            sim.step()
+        if sim.traj.clock == 0.0:
+            raise RuntimeError("la scansione non e' partita entro 15 s: contatto mai stabilito")
+        self.sim = sim  #salvo il simulatore nell'oggetto AdmittanceEnv
+        self.t_start = sim.data.time #salvo il tempo di inizio della simulazione nell'oggetto AdmittanceEnv
+        self.F_DES = p.F_DES #le cose con self. le salvo nell'oggetto AdmittanceEnv, le cose senza self. le uso solo in reset
+        
+        fm = float(np.mean(sim.log["fmeas"][-N_SIM:]))   #calcolo la media della forza misurata negli ultimi N_SIM passi di simulazione
+        self.fm_prev = fm
+        self.win = deque([self.F_DES - fm] * N_WIN, maxlen=N_WIN)   #faccio una finestra di N_WIN errori di forza, inizializzata con l'errore iniziale
+        self.a_prev = np.zeros(2, dtype=np.float32)  #salvo l'azione precedente, inizializzata a zero
+        self.fn_last = sim.log["fn"][-1]  #salvo l'ultima forza vera, inizializzata con l'ultima forza vera della simulazione
+        self.info0 = info #salvo le informazioni iniziali dell'ambiente nell'oggetto AdmittanceEnv
+        return self._obs(0.0), dict(self.info0)  #ristituisco l'osservazione iniziale e le informazioni iniziali dell'ambiente
+        
 
     # ================================================================= LIVELLO 4: cosa vede l'actor
     def _obs(self, dfdt):
         """Vettore di N_WIN + 4 = 54 numeri float32: finestra di e_F, dF/dt, v_in, azione precedente (tutti scalati)."""
-        # TODO: finestra / E_SCALE, poi dF/dt, v_in, azione precedente (scalati)
-        raise NotImplementedError("LIVELLO 4: AdmittanceEnv._obs")
+        e = np.asarray(self.win, dtype=np.float32) / E_SCALE #finestra di errori di forza scalata
+        extra = np.array([dfdt / DFDT_SCALE, self.sim.adm.v / V_SCALE, self.a_prev[0], self.a_prev[1]], dtype=np.float32) #derivata scalata, velocita' di ingresso scalata, azione precedente
+        return np.concatenate([e,extra]).astype(np.float32)  #ritorno l'osservazione come un array di float32
 
     # ================================================================= LIVELLO 5: un passo di policy
     def step(self, action):

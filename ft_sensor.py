@@ -44,7 +44,7 @@ class ATINanoSensor:
     """
 
     def __init__(self, dt, calibration="SI-25-0.25", filter_hz=None, noise_scale=1.0,
-                 transport_delay_steps=30, drift_per_s=0.0, seed=0):
+                 transport_delay_steps=0, drift_per_s=0.0, seed=0):
         if calibration not in CALIBRATIONS:   #controllo che la stringa sia una chiave valida del dizionario CALIBRATIONS
             raise ValueError(f"calibrazione sconosciuta {calibration}; disponibili: {list(CALIBRATIONS)}")
         if filter_hz not in NETFT_FILTERS:      #controllo che la frequenza di taglio sia tra quelle disponibili sul Net F/T

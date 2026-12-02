@@ -384,19 +384,88 @@ Non sa ancora iniziare un episodio: manca <code>reset</code>.</p>
 <pre class="cmd">git add -A && git commit -m "Livello 3: prime costanti e costruttore"</pre>""")
 
 # =====================================================================================================================
-cap("reset", "4", "reset: un paziente nuovo e la sonda sulla pelle", "il generatore, i parametri, il paziente, la discesa, la "
-    "memoria fra i passi; e _obs, cosa vede l'actor", corto="reset")
+cap("reset", "4", "reset: un paziente nuovo e la sonda sulla pelle", "quando comincia l'episodio; il generatore, i parametri, il "
+    "paziente, la discesa, la memoria fra i passi; e _obs, cosa vede l'actor", corto="reset")
 t("""
-<p><b>Dove siamo.</b> L'ambiente ha i suoi spazi. <b>Cosa fai.</b> Il primo metodo vero: <code>reset</code>. La regola 3 dice solo
-cosa deve restituire, <code>(osservazione, info)</code>. Il nostro problema aggiunge cosa deve succedere prima che il SAC possa agire.
-Sono sei cose, in quest'ordine, e ognuna è un pezzo di questo capitolo:</p>
+<p><b>Dove siamo.</b> L'ambiente ha i suoi spazi. <b>Cosa fai.</b> Il primo metodo vero: <code>reset</code>. La regola 3 dice che
+restituisce <code>(osservazione, info)</code>, e l'osservazione sono i 54 numeri dello spazio che hai appena dichiarato: 50 errori di
+forza, la derivata della forza, v_in, l'azione precedente. Prima di scrivere una riga c'è una domanda che viene naturale, e va
+chiarita: all'inizio la sonda è per aria. Che errore di forza c'è da mettere nella finestra? Che derivata, se non c'è ancora
+niente prima?</p>
+
+<h3>Quando comincia l'episodio</h3>
+<p>«Inizio» vuol dire due cose diverse. Per la <b>simulazione</b> l'inizio è 0 s: Panda nella posa di partenza, sonda qualche
+centimetro sopra la pelle. Per il <b>SAC</b> l'inizio è l'istante in cui riceve la prima osservazione, e quell'istante lo decide il
+tuo <code>reset</code>: è quando restituisce. Fra i due c'è tutta la discesa, e la discesa sta <b>dentro</b> <code>reset</code>.</p>
+<p>Quindi <code>reset</code> non parte dopo la scansione: <b>finisce</b> nell'istante in cui parte la scansione. Al suo interno la
+simulazione gira millisecondo per millisecondo con il controllore di <code>prof</code> e le manopole a riposo (B_nom, nessuna forza
+aggiunta), esattamente come in <code>run_admittance.py</code>. Ecco cosa succede lì dentro, misurato con <code>seed=5</code> (alla
+fine del capitolo lo rileggi tu nel registro):</p>
+<ol>
+<li><b>0 s</b>: nasce <code>AdmittanceSim(p)</code>. La sonda è in aria sopra il primo punto della diagonale, la forza è zero.
+Nessuno chiede niente al SAC.</li>
+<li><b>da 0 a 3.331 s</b>: la sonda scende; vicino alla pelle rallenta.</li>
+<li><b>3.331 s</b>: tocca. La forza <b>vera</b> supera 1 mN, la soglia con cui il registro segna il contatto
+(<code>ncontact</code>).</li>
+<li><b>3.677 s</b>: la forza <b>misurata</b> supera 2 N (<code>F_GATE1</code>) e <code>LineTrajectory</code> segna
+<code>t_contact</code>. Arriva 0.35 s dopo il contatto perché la forza deve salire, e il sensore è in ritardo (qui 9 ms).</li>
+<li><b>da 3.677 a 5.677 s</b>: <code>SCAN_DELAY</code>, 2 s fermi sul punto mentre la forza si assesta. In questi 2 s la forza vera va
+da 2.08 a 5.09 N; nell'ultimo mezzo secondo sta fra 4.997 e 5.006 N.</li>
+<li><b>5.678 s</b>: sono passati i 2 s e la forza misurata è sopra 1 N, quindi il clock della traiettoria si muove. Il ciclo della
+discesa si ferma e <code>reset</code> restituisce. <b>Questo è l'istante zero del SAC.</b></li>
+</ol>
+<p>Sono 5678 chiamate a <code>sim.step()</code>, circa 1.4 s di tempo reale. Il SAC non ne vede nessuna: per lui l'episodio comincia
+con la sonda già sulla pelle, a 5 N.</p>
+
+<h3>Perché proprio lì</h3>
+<p>Per la regola 3, dopo <code>reset</code> viene <code>step(a)</code>, e la prima azione l'actor la sceglie guardando l'osservazione
+che <code>reset</code> ha restituito. Quell'osservazione deve quindi descrivere il mondo nell'istante in cui la prima azione verrà
+applicata. Se <code>reset</code> si fermasse a 0 s, il SAC comanderebbe anche la discesa: circa 570 passi per aria, con un errore di
+5 N che non dipende da nessuna manopola, su un pezzo del lavoro che non gli hai affidato. Fermandosi a 5.678 s, la discesa resta del
+controllore di <code>prof</code>, che è collaudato, e il SAC lavora solo dove lo vuoi: in scansione.</p>
+
+<h3>I 54 numeri in quell'istante</h3>
+<p>Adesso la domanda di prima ha risposta. A 5.678 s la simulazione ha già 5678 millisecondi di registro, quindi ogni numero
+dell'osservazione ha un valore vero. Ecco da dove viene ciascuno, con <code>seed=5</code>:</p>
+""")
+html("""<div class="tabw"><table class="tab">
+<tr><th>posizioni</th><th>cosa</th><th>valore a 5.678 s</th><th>perché quel valore</th></tr>
+<tr><td>0–49</td><td>finestra di e_F</td><td>5 − 4.995 = +0.005 N, cioè 0.026 dopo la scala, 50 volte</td><td>la forza misurata media degli
+ultimi 10 ms, copiata 50 volte: la finestra nasce piena</td></tr>
+<tr><td>50</td><td>dF/dt</td><td>0</td><td>un passo di policy prima non c'è; e una finestra piatta ha derivata zero, quindi i due numeri
+raccontano la stessa storia</td></tr>
+<tr><td>51</td><td>v_in</td><td>0.032 cm/s, cioè 0.016 dopo la scala</td><td><code>sim.adm.v</code>: l'ammettenza è quasi ferma, perché la
+forza è già 5 N</td></tr>
+<tr><td>52–53</td><td>azione precedente</td><td>0, 0</td><td>durante la discesa le manopole erano a riposo, che è proprio a = (0, 0):
+non è una finzione, è quello che è successo</td></tr>
+</table></div>""")
+t("""
+<h3>E la storia vera? Si potrebbe calcolare prima di partire</h3>
+<p>Sì. Il registro contiene anche gli ultimi 500 ms di forza misurata: le 50 medie vere da 10 ms si potrebbero calcolare, e la
+derivata vera pure. La soluzione non lo fa, e la ragione è un numero. Con <code>seed=5</code> la finestra vera sta fra −0.010 e
++0.005 N e differisce dalle 50 copie al massimo di 0.015 N (0.075 dopo la scala); la derivata vera è −0.12 N/s (−0.024 dopo la scala).
+Sui semi 0, 1 e 5 la differenza massima resta sotto 0.015 N, mentre un sussulto vale circa 1 N. È il lavoro di
+<code>SCAN_DELAY</code>: dopo 2 s fermi la forza è assestata, e la storia vera è quasi piatta. Le copie costano una riga, non dipendono
+dal registro e sono coerenti con la derivata zero. Calcolare la storia vera resta una scelta legittima; se un giorno la volessi, la
+verifica 4 andrebbe rifatta, perché controlla proprio questa.</p>
+
+<h3>Il primo passo, e quando le copie spariscono</h3>
+<p>Dopo <code>reset</code> tocca a <code>step</code> (livello 5). L'actor guarda i 54 numeri e sceglie a₀; il mondo avanza di 10 ms,
+da 5.678 a 5.688 s; la nuova media della forza misurata entra nella finestra da destra e la copia più vecchia esce da sinistra; la
+derivata si calcola fra la media appena letta e quella che <code>reset</code> ha salvato apposta. Dopo 50 passi, cioè 0.5 s, nella
+finestra non c'è più nessuna copia: solo misure. Su 27 s di episodio le copie contano per il primo mezzo secondo, e in quel mezzo
+secondo valgono quasi come la storia vera.</p>
+
+<h3>Le sei cose che fa reset</h3>
+<p>Adesso l'ordine si legge da sé. Sono sei cose, e ognuna è un pezzo di questo capitolo:</p>
 <ol>
 <li>preparare il generatore casuale, dal <code>seed</code>;</li>
 <li>decidere i parametri del controllore: il percorso diagonale e la V_CONTACT del training;</li>
 <li>creare una simulazione nuova ed estrarre il paziente: rigidezza, ritardo, sussulti;</li>
 <li>solo se richiesto, fissare a mano paziente e ritardo (per la valutazione);</li>
-<li>far scendere la sonda con il controllore di <code>prof</code>, finché parte la scansione;</li>
-<li>preparare la memoria che <code>step</code> userà, e restituire la prima osservazione.</li>
+<li>far scendere la sonda con il controllore di <code>prof</code>, finché parte la scansione: sono i 5678 ms descritti qui sopra;</li>
+<li>preparare la memoria che <code>step</code> userà (la finestra piena di copie, la forza per la derivata, l'azione a riposo), e
+restituire la prima osservazione.</li>
 </ol>
 <p>L'ultima riga di <code>reset</code> chiama <code>_obs</code>: per questo nello stesso capitolo scrivi anche <code>_obs</code>, e
 provi tutto alla fine.</p>
@@ -450,28 +519,96 @@ scrivi(E, S(E, "rng = self.np_random"),
 ])
 t("""<p>I parametri vanno decisi <b>prima</b> di creare la simulazione: è nel costruttore di <code>AdmittanceSim</code> che nascono la
 traiettoria (<code>LineTrajectory(p)</code>) e il punto in cui scende la sonda (il primo punto del percorso).</p>
-<h3>3. La simulazione e il paziente</h3>""")
+<h3>3. La simulazione</h3>
+<p>Adesso nasce il mondo dell'episodio. Una riga sola, ma da qui in avanti tutto il capitolo lavora sui pezzi che ci sono dentro.</p>""")
 scrivi(E, S(E, "info = dict(v_contact=p.V_CONTACT)"),
-       S(E, "info = dict(v_contact=p.V_CONTACT)", "", "sim = AdmittanceSim(p, seed=", "info.update(randomize_patient(",
-         "info.update(randomize_delay(", "ev_rng = np.random.default_rng(", "sim.tissue.events, ev = randomize_gaussian_events(",
-         "info.update(ev)"), spiega=[
-    ("sim = AdmittanceSim(p, seed=", "Una simulazione nuova: Panda nella posa di partenza, ammettenza ferma, registro vuoto, sensore "
-     "tarato (circa 0.12 s). Il seme del rumore del sensore è un intero estratto dal generatore: <code>rng.integers(2**31)</code> dà "
-     "un intero fra 0 e 2³¹ − 1. Così il rumore è diverso a ogni episodio, ma riproducibile."),
-    ("randomize_patient(", "Il tuo livello 2: mette nel tessuto una <code>StiffnessMap</code> con k anteriore fra 410 e 560 N/m e "
-     "laterale fra 620 e 1000 (con <code>P_CONTRACTED = 0</code> mai contratto) e restituisce "
-     "<code>{'contratto': ..., 'k_ant': ..., 'k_lat': ...}</code>. <code>info.update(...)</code> copia quelle voci in "
-     "<code>info</code>."),
-    ("randomize_delay(", "Di <code>prof</code>: estrae il ritardo di lettura (0.3–1 ms) e quello di attuazione (1–20 ms), li somma, "
-     "arrotonda ai millisecondi e chiama <code>set_delay</code>, che rifà la coda del sensore. Restituisce "
-     "<code>read_delay_s</code>, <code>act_delay_s</code>, <code>delay_steps</code>."),
-    ("ev_rng =", "Da quale generatore estrarre i sussulti: uno nuovo, con il seme delle opzioni, se c'è <code>events_seed</code>; "
-     "altrimenti quello dell'ambiente. Serve alla valutazione, per dare a tutte le politiche gli stessi sussulti."),
-    ("randomize_gaussian_events(", "Di <code>prof</code>: estrae la frequenza (da uno ogni 40 s a uno ogni 8 s) e l'ampiezza massima "
-     "(3–15 mm), poi gli eventi, dal decimo secondo in poi. <code>t_end=60.0</code> copre tutto l'episodio (finisce a circa 33 s). "
-     "Restituisce due cose: gli eventi, che vanno nel tessuto, e un dizionario con i valori estratti."),
-    ("info.update(ev)", "Anche frequenza, ampiezza e numero dei sussulti finiscono in <code>info</code>."),
+       S(E, "info = dict(v_contact=p.V_CONTACT)", "", "sim = AdmittanceSim(p, seed="), spiega=[
+    ("sim = AdmittanceSim(p, seed=", "Si legge da dentro a fuori. <code>rng.integers(2**31)</code> estrae dal generatore un intero fra 0 "
+     "e 2³¹ − 1; <code>int(...)</code> lo rende un intero Python; quel numero diventa il seme del rumore del sensore, che ha un suo "
+     "generatore. Così il rumore è diverso a ogni episodio, ma con lo stesso <code>seed</code> di <code>reset</code> è sempre lo "
+     "stesso. <code>AdmittanceSim(p, ...)</code> costruisce una simulazione nuova con i parametri <code>p</code>: Panda nella posa di "
+     "partenza, sonda per aria, ammettenza ferma, registro vuoto, sensore tarato."),
 ])
+t("""<p>Dentro <code>sim</code> ci sono gli oggetti che il controllore di <code>prof</code> usa a ogni millisecondo. In questo capitolo
+ne userai sei, sempre con questi nomi:</p>
+<ul>
+<li><code>sim.tissue</code>: il tessuto, cioè il paziente: la mappa di rigidezza (<code>sim.tissue.stiff</code>) e i sussulti
+(<code>sim.tissue.events</code>);</li>
+<li><code>sim.ft</code>: il sensore di forza, con la sua coda di ritardo;</li>
+<li><code>sim.traj</code>: la traiettoria, con il suo clock (<code>sim.traj.clock</code>);</li>
+<li><code>sim.adm</code>: l'ammettenza, con la sua velocità <code>sim.adm.v</code>;</li>
+<li><code>sim.data</code>: lo stato di MuJoCo; <code>sim.data.time</code> è il tempo simulato, in secondi;</li>
+<li><code>sim.log</code>: il registro, un dizionario di liste con un valore per millisecondo (<code>sim.log["fmeas"]</code>,
+<code>sim.log["fn"]</code>, ...).</li>
+</ul>
+<p>Appena nata, la simulazione ha il paziente e il ritardo di default di <code>prof</code>: nessuna mappa di rigidezza e 30 ms di
+ritardo. Le prossime righe li sostituiscono con valori estratti.</p>
+<h3>Come funzionano le funzioni randomize_</h3>
+<p>Le tre funzioni che usi adesso (<code>randomize_patient</code>, <code>randomize_delay</code>,
+<code>randomize_gaussian_events</code>) lavorano tutte allo stesso modo, e conviene capirlo una volta sola. Fanno due cose:</p>
+<ol>
+<li><b>cambiano un oggetto</b> che gli passi: il tessuto, il sensore. È il loro effetto, quello che conta per la simulazione. In
+Python, quando passi <code>sim.tissue</code> a una funzione, le passi l'oggetto stesso e non una copia: se la funzione lo cambia,
+cambia quello della simulazione;</li>
+<li><b>restituiscono un resoconto</b>: un dizionario con i numeri estratti. Serve solo a te, per sapere cosa è uscito. La simulazione
+non lo legge mai.</li>
+</ol>""")
+scrivi(E, S(E, "sim = AdmittanceSim(p, seed="),
+       S(E, "sim = AdmittanceSim(p, seed=", "info.update(randomize_patient(", "info.update(randomize_delay("), spiega=[
+    ("randomize_patient(", "Anche questa si legge da dentro a fuori. Prima Python esegue <code>randomize_patient(sim.tissue, rng, "
+     "P_CONTRACTED)</code>, il tuo livello 2: estrae k anteriore fra 410 e 560 N/m e laterale fra 620 e 1000 (con "
+     "<code>P_CONTRACTED = 0</code> l'addome non è mai contratto), mette la mappa in <code>sim.tissue.stiff</code> (l'effetto) e "
+     "restituisce <code>{'contratto': ..., 'k_ant': ..., 'k_lat': ...}</code> (il resoconto). Poi <code>info.update(...)</code> copia "
+     "le voci del resoconto in <code>info</code>. È come scrivere due righe: <code>r = randomize_patient(...)</code> e "
+     "<code>info.update(r)</code>."),
+    ("randomize_delay(", "Lo stesso schema, con il sensore. La funzione di <code>prof</code> estrae il ritardo di lettura (0.3–1 ms) "
+     "e quello di attuazione (1–20 ms), li somma, arrotonda ai millisecondi e chiama <code>sim.ft.set_delay(n)</code>, che rifà la coda "
+     "del sensore con n + 1 posti: il valore letto è quello di n ms prima (l'effetto). Restituisce <code>read_delay_s</code>, "
+     "<code>act_delay_s</code>, <code>delay_steps</code> (il resoconto), che finiscono in <code>info</code>."),
+])
+prova("""import numpy as np
+from admittance_control import AdmittanceParams, AdmittanceSim
+from ft_sensor import randomize_delay
+from tissue import P_CONTRACTED, randomize_patient
+rng = np.random.default_rng(5)
+sim = AdmittanceSim(AdmittanceParams(), seed=0)
+print("tessuto prima:", sim.tissue.stiff)
+r = randomize_patient(sim.tissue, rng, P_CONTRACTED)
+print("tessuto dopo: ", sim.tissue.stiff)
+print("resoconto:    ", r)
+print("coda del sensore prima:", sim.ft.buf.maxlen, "posti")
+r = randomize_delay(sim.ft, rng)
+print("coda del sensore dopo: ", sim.ft.buf.maxlen, "posti")
+print("resoconto:", r)""", titolo="Prova: effetto e resoconto", nota="""Le due funzioni chiamate da sole, fuori dall'ambiente, per vedere
+le due cose separate. Prima della chiamata il tessuto non ha una mappa (<code>None</code>); dopo, la mappa estratta è <b>dentro</b>
+<code>sim.tissue</code>, e il dizionario restituito ripete gli stessi numeri. La coda del sensore passa dai 31 posti di default (30 ms)
+a quelli del ritardo estratto più uno.""")
+t("""<h3>I sussulti</h3>
+<p>L'ultima estrazione sono i sussulti del paziente. Sono tre righe, e ognuna usa una cosa di Python nuova.</p>""")
+scrivi(E, S(E, "info.update(randomize_delay("),
+       S(E, "info.update(randomize_delay(", "ev_rng = np.random.default_rng(", "sim.tissue.events, ev = randomize_gaussian_events(",
+         "info.update(ev)"), spiega=[
+    ("ev_rng =", "Sceglie da quale generatore estrarre i sussulti. La forma <code>A if condizione else B</code> vale A se la "
+     "condizione è vera, B altrimenti. Qui: se nelle opzioni c'è <code>events_seed</code>, un generatore nuovo con quel seme "
+     "(<code>np.random.default_rng(seme)</code>); se no, <code>rng</code>, quello dell'ambiente. Serve alla valutazione: con lo stesso "
+     "<code>events_seed</code> tutte le politiche ricevono gli stessi sussulti."),
+    ("randomize_gaussian_events(", "La funzione di <code>prof</code> estrae la frequenza (da uno ogni 40 s a uno ogni 8 s) e l'ampiezza "
+     "massima (3–15 mm), poi gli eventi, dal decimo secondo simulato in poi; <code>t_end=60.0</code> copre tutto l'episodio, che "
+     "finisce a circa 33 s. Questa funzione non cambia niente: <b>restituisce</b> due cose separate da una virgola, e a sinistra "
+     "dell'<code>=</code> ci sono due nomi che le ricevono in ordine. La prima, la lista degli eventi, va in "
+     "<code>sim.tissue.events</code>: il modello di contatto la legge a ogni millisecondo e, durante un evento, sposta la pelle. La "
+     "seconda va in <code>ev</code>: il resoconto, un dizionario con tre voci, <code>event_rate</code> (eventi al secondo), "
+     "<code>event_A_max</code> (ampiezza massima, in metri) e <code>n_events</code> (quanti sono)."),
+    ("info.update(ev)", "Le tre voci di <code>ev</code> vengono copiate in <code>info</code>, come i resoconti di prima."),
+])
+prova("""import numpy as np
+from tissue import randomize_gaussian_events
+eventi, ev = randomize_gaussian_events(np.random.default_rng(5), t_end=60.0)
+print("ev:", ev)
+print("eventi:", len(eventi))
+print("il primo:", eventi[0])""", titolo="Prova: cos'è ev", nota="""<code>ev</code> è solo il riassunto: frequenza, ampiezza
+massima, numero. I sussulti veri sono nella lista: ogni <code>Event</code> ha l'istante del picco (<code>t0</code>, in secondi
+simulati), la durata (σ della gaussiana, in secondi) e l'ampiezza (in metri).""")
 t("""<div class="box"><b>L'ordine delle estrazioni:</b> il seme del rumore, il paziente, il ritardo, i sussulti. La verifica 4 lo
 controlla: con <code>seed=5</code> deve uscire esattamente il paziente atteso. E ricorda chi sa cosa: il controllore continua a usare
 <code>K_HAT = 750</code>; la mappa vera la conosce solo il modello di contatto; il SAC non vede né l'una né l'altra.</div>
@@ -481,50 +618,116 @@ scrivi(E, S(E, "info.update(ev)"),
          "info.update(contratto=int(", 'if "delay_steps" in opt:', 'sim.ft.set_delay(opt["delay_steps"])',
          'info["delay_steps"] = int('), spiega=[
     ('if "k_ant" in opt:', "Se nelle opzioni c'è un paziente..."),
-    ("sim.tissue.stiff = StiffnessMap(", "...si mette nel tessuto la sua mappa, al posto di quella estratta..."),
-    ("info.update(contratto=", "...e lo si scrive in <code>info</code>. Un addome contratto è una mappa con anteriore uguale a "
-     "laterale; <code>int(True)</code> è 1, come in <code>randomize_patient</code>."),
+    ("sim.tissue.stiff = StiffnessMap(", "...si mette nel tessuto la sua mappa, al posto di quella estratta. <code>float(...)</code> "
+     "rende un numero decimale Python qualunque cosa arrivi (480, 480.0, un numero numpy)..."),
+    ("info.update(contratto=", "...e lo si scrive in <code>info</code>, sopra i valori estratti. Un addome contratto è una mappa con "
+     "anteriore uguale a laterale; <code>int(True)</code> è 1, come in <code>randomize_patient</code>."),
     ('if "delay_steps" in opt:', "Se c'è un ritardo in millisecondi..."),
-    ("sim.ft.set_delay(", "...<code>set_delay</code> rifà la coda del sensore con n + 1 posti (il campione letto è quello di n ms "
-     "prima)..."),
+    ("sim.ft.set_delay(", "...<code>set_delay</code> rifà la coda del sensore con n + 1 posti, come ha fatto prima "
+     "<code>randomize_delay</code>..."),
     ('info["delay_steps"]', "...e lo si scrive in <code>info</code>, sopra quello estratto."),
 ])
 t("""<p><b>Perché dopo le estrazioni, e non al loro posto.</b> Così il generatore consuma sempre gli stessi numeri, con o senza
 opzioni, e il resto dell'episodio (il rumore, i sussulti) resta identico. Senza questa possibilità non potresti confrontare due
 politiche sullo stesso paziente.</p>
 <h3>5. La discesa</h3>
-<p>Il SAC agisce solo a scansione partita. Fino a lì lavora il controllore di <code>prof</code> con le manopole a riposo: è
-esattamente la discesa che conosci.</p>""")
+<p>Questo è il pezzo da capire meglio, perché è qui che passano i 5678 ms della linea del tempo all'inizio del capitolo. Il ciclo
+qui sotto non controlla e basta: <b>è</b> la discesa. Fa girare la simulazione un millisecondo alla volta, con il controllore di
+<code>prof</code> e le manopole a riposo, finché parte la scansione.</p>""")
 scrivi(E, S(E, 'info["delay_steps"] = int('),
-       SR(E, 'info["delay_steps"] = int(', "self.F_DES = p.F_DES"), spiega=[
-    ("while sim.traj.clock == 0.0", "Finché il clock della traiettoria è fermo e non sono passati 15 s simulati... Il clock parte "
-     "solo dopo il contatto, i 2 s di <code>SCAN_DELAY</code> e con la forza misurata sopra 1 N (<code>LineTrajectory.update</code>): "
-     "è il segnale che discesa, atterraggio e assestamento sono finiti."),
-    ("            sim.step()", "...un millisecondo di simulazione. Circa 5700 giri di questo ciclo, 1.3–1.5 s reali."),
-    ("if sim.traj.clock == 0.0:", "Se dopo 15 s la scansione non è partita..."),
-    ("raise RuntimeError(", "...ci si ferma con un messaggio chiaro, invece di dare al SAC un episodio con la sonda per aria. Con i "
-     "parametri normali non succede."),
-    ("self.sim = sim", "Da qui la simulazione è dell'ambiente: <code>step</code> e <code>_obs</code> la useranno."),
-    ("self.t_start", "L'istante in cui comincia il lavoro del SAC: <code>step</code> conterà i 27 s da qui."),
+       SR(E, 'info["delay_steps"] = int(', "raise RuntimeError("), spiega=[
+    ("while sim.traj.clock == 0.0", "Le due condizioni, unite da <code>and</code>: il ciclo continua solo se sono vere tutte e due. "
+     "<code>sim.traj.clock</code> è il clock della traiettoria: resta 0.0 finché la scansione non parte, cioè finché non c'è stato il "
+     "contatto (forza misurata sopra 2 N), non sono passati i 2 s di <code>SCAN_DELAY</code> e la forza misurata non è sopra 1 N; poi "
+     "cresce. <code>sim.data.time</code> è il tempo simulato, che sale di 0.001 s a ogni millisecondo. In parole: «finché la scansione "
+     "non è partita, e non sono passati 15 s, fai un altro millisecondo»."),
+    ("            sim.step()", "Un millisecondo di tutto quello che faceva <code>run_admittance.py</code>, in quest'ordine: il "
+     "modello di contatto calcola la forza vera nella posizione attuale; il sensore la legge, in ritardo; il controllore usa la forza "
+     "misurata per aggiornare il clock della traiettoria, calcolare v_in con l'ammettenza e le coppie del Panda; MuJoCo avanza di 1 ms; "
+     "il registro aggiunge una riga. Con <code>seed=5</code> questa riga gira 5678 volte: la discesa, il tocco, i 2 s di "
+     "assestamento. Circa 1.4 s di tempo reale."),
+    ("if sim.traj.clock == 0.0:", "Il ciclo è finito. Se il clock è ancora fermo, l'unico motivo può essere che sono passati 15 s "
+     "senza che la scansione partisse..."),
+    ("raise RuntimeError(", "...e allora ci si ferma con un messaggio chiaro, invece di dare al SAC un episodio con la sonda per aria. "
+     "Con i parametri normali non succede."),
+])
+t("""<p>Quando il ciclo esce, la sonda è sulla pelle a circa 5 N e la scansione è appena partita: è l'istante zero del SAC. Le
+prossime tre righe salvano quello che serve dopo.</p>""")
+scrivi(E, S(E, "raise RuntimeError("),
+       SR(E, "raise RuntimeError(", "self.F_DES = p.F_DES"), spiega=[
+    ("self.sim = sim", "Fino a qui <code>sim</code> era una variabile di <code>reset</code>, e sparirebbe alla fine del metodo. Con "
+     "<code>self.sim = sim</code> la simulazione si attacca all'ambiente: <code>step</code> e <code>_obs</code> la ritroveranno."),
+    ("self.t_start", "Il tempo simulato in cui comincia il lavoro del SAC (5.678 s con <code>seed=5</code>): <code>step</code> conterà "
+     "i 27 s da qui."),
     ("self.F_DES = p.F_DES", "La forza desiderata, 5 N, a portata di mano per calcolare gli errori."),
 ])
-t("<h3>6. La memoria fra un passo e l'altro, e la prima osservazione</h3><p><code>step</code> avrà bisogno di ricordare alcune "
-  "cose del passo prima: qui nascono, con il valore che hanno a scansione appena partita.</p>")
+t("""<div class="box"><b>Variabile o attributo: cosa resta dopo reset.</b> Dentro un metodo, quello che scrivi come <code>x = ...</code>
+(<code>opt</code>, <code>rng</code>, <code>p</code>, <code>sim</code>, <code>info</code>, <code>ev</code>) vive solo finché il metodo
+non finisce. Quello che scrivi come <code>self.x = ...</code> resta attaccato all'ambiente fino al prossimo <code>reset</code>, e lo
+vedono tutti i metodi. È così che <code>reset</code> passa le cose a <code>step</code>: non gliele restituisce, le lascia in
+<code>self</code>.</div>
+<h3>6. La memoria fra un passo e l'altro, e la prima osservazione</h3>
+<p>Ogni 10 ms <code>step</code> avrà bisogno di quattro cose del passo prima: l'ultima media della forza misurata (per la derivata),
+la finestra degli errori, l'azione precedente, l'ultima forza vera (per la derivata nella reward). Al primo passo il «passo prima» è
+la fine della discesa: qui nascono, con il valore che hanno in quell'istante.</p>""")
 scrivi(E, S(E, "self.F_DES = p.F_DES"),
-       SR(E, "self.F_DES = p.F_DES", "return self._obs(0.0), dict(self.info0)"), spiega=[
-    ("fm = float(np.mean(", "La forza <b>misurata</b> media degli ultimi 10 ms. <code>sim.log[\"fmeas\"]</code> è la lista con un "
-     "valore per millisecondo; <code>[-N_SIM:]</code> ne prende gli ultimi 10. Si usa la media perché l'actor vede un valore ogni 10 ms: "
-     "il rumore del sensore (6.25 mN) scende a circa 6.25/√10 ≈ 2 mN."),
-    ("self.fm_prev = fm", "Ricordata: al passo dopo serve per la derivata."),
-    ("self.win = deque(", "La finestra: 50 copie dell'errore attuale <code>F_DES − fm</code>, lunghezza massima 50. Nasce già piena "
-     "perché l'actor vuole sempre 54 numeri, anche al primo passo; riempirla con il valore attuale è la storia più neutra possibile."),
-    ("self.a_prev = np.zeros(2", "L'azione «precedente»: due zeri, cioè le manopole a riposo usate durante la discesa (a = 0 vuol "
-     "dire B_nom e F_add nulla)."),
-    ('self.fn_last = sim.log["fn"][-1]', "L'ultimo valore della forza <b>vera</b>: servirà alla derivata nella reward (livello 6)."),
-    ("self.info0 = info", "<code>info</code> si tiene: verrà ricopiato nell'<code>info</code> di ogni passo."),
-    ("return self._obs(0.0), dict(self.info0)", "La regola 3: la prima osservazione (derivata zero, perché un passo prima non c'è) e "
-     "una <b>copia</b> di <code>info</code>: chi la riceve può modificarla senza toccare quella dell'ambiente."),
+       SR(E, "self.F_DES = p.F_DES", "self.fm_prev = fm"), spiega=[
+    ("fm = float(np.mean(", "L'unico calcolo di questa parte. Da dentro a fuori: <code>sim.log[\"fmeas\"]</code> è la lista della "
+     "forza <b>misurata</b>, un valore per millisecondo (5678 valori, a questo punto); <code>[-N_SIM:]</code> ne prende gli ultimi 10 "
+     "(gli indici negativi contano dalla fine); <code>np.mean</code> ne fa la media; <code>float</code> la rende un numero Python. "
+     "Risultato: un numero solo, 4.995 N con <code>seed=5</code>. La media perché l'actor vede un valore ogni 10 ms: il rumore del "
+     "sensore (6.25 mN) scende a circa 6.25/√10 ≈ 2 mN."),
+    ("self.fm_prev = fm", "Salvata in <code>self</code>: in <code>step</code> la derivata sarà (media nuova − <code>fm_prev</code>) / "
+     "0.01 s, e al primo passo la «media vecchia» è questa."),
 ])
+scrivi(E, SR(E, "self.fm_prev = fm", "self.fm_prev = fm", dopo="self.F_DES = p.F_DES"),
+       SR(E, "self.fm_prev = fm", "self.win = deque(", dopo="self.F_DES = p.F_DES"), spiega=[
+    ("self.win = deque(", "La finestra. Da dentro a fuori: <code>self.F_DES - fm</code> è un numero, l'errore adesso (+0.005 N con "
+     "<code>seed=5</code>). Le parentesi quadre ne fanno una lista di un elemento, <code>[0.005]</code>. <code>* N_WIN</code> ripete "
+     "la lista 50 volte: 50 elementi uguali, <b>nessun calcolo</b>. Infine <code>deque(..., maxlen=N_WIN)</code> trasforma la lista in "
+     "una coda lunga al massimo 50: quando <code>step</code> aggiungerà un errore nuovo, il più vecchio uscirà da solo. Nasce già piena "
+     "perché l'actor vuole sempre 54 numeri, anche al primo passo."),
+])
+prova("""from collections import deque
+lista = [0.005] * 3
+print(lista)
+w = deque(lista, maxlen=3)
+w.append(0.1)
+print(w)
+w.append(0.2)
+print(w)""", titolo="Prova: la finestra in piccolo", nota="""Con 3 posti invece di 50, per leggerla tutta. <code>[0.005] * 3</code> è
+la stessa lista ripetuta. Ogni <code>append</code> mette un numero a destra e, a coda piena, ne fa uscire uno a sinistra. In
+<code>step</code> succederà ogni 10 ms: dopo 50 passi le copie sono finite.""")
+scrivi(E, S(E, "self.win = deque("),
+       SR(E, "self.win = deque(", "self.info0 = info"), spiega=[
+    ("self.a_prev = np.zeros(2", "L'azione «precedente»: un array <code>[0, 0]</code> di float32, come le azioni. a = 0 vuol dire B_nom "
+     "e F_add nulla, cioè proprio le manopole usate durante la discesa: è quello che è successo davvero."),
+    ('self.fn_last = sim.log["fn"][-1]', "<code>sim.log[\"fn\"]</code> è la lista della forza <b>vera</b>; <code>[-1]</code> ne prende "
+     "l'ultimo valore. Al livello 6 la reward calcola la derivata della forza vera millisecondo per millisecondo, e per il primo "
+     "millisecondo di un passo le serve il valore subito prima."),
+    ("self.info0 = info", "Anche <code>info</code> si tiene in <code>self</code>: <code>step</code> lo ricopierà nel suo "
+     "<code>info</code> a ogni passo, così ogni riga del registro del training sa di che paziente era."),
+])
+scrivi(E, S(E, "self.info0 = info"),
+       S(E, "self.info0 = info", "return self._obs(0.0), dict(self.info0)"), spiega=[
+    ("return self._obs(0.0), dict(self.info0)", "La regola 3: due cose. La prima è <code>self._obs(0.0)</code>: chiama "
+     "<code>_obs</code> (riga ⟦sac_env.py|def _obs(self, dfdt)⟧), e lo <code>0.0</code> va nel suo parametro <code>dfdt</code>. "
+     "<b>Non è un tempo</b>: è la derivata della forza, zero perché un passo prima non c'è. <code>_obs</code> mette insieme la "
+     "finestra, la derivata, <code>self.sim.adm.v</code> e <code>self.a_prev</code> nei 54 numeri. La seconda è "
+     "<code>dict(self.info0)</code>, una <b>copia</b> di <code>info</code>: chi la riceve può modificarla senza toccare quella "
+     "dell'ambiente."),
+])
+t("""<h3>Cosa esce da reset, e dove va</h3>
+<p><code>reset</code> è un metodo dell'ambiente: quello che restituisce non torna all'ambiente, va a chi lo ha chiamato. Le uscite
+sono due, e vanno in due posti diversi:</p>
+<ul>
+<li><b>restituite</b>, l'osservazione e <code>info</code>: vanno a chi ha scritto <code>o, info = env.reset()</code>. Nel training è
+<code>train_sac.py</code>, che passa <code>o</code> all'actor (<code>agent.act(o)</code>) per scegliere la prima azione, e tiene
+<code>info</code> per il registro;</li>
+<li><b>lasciate in <code>self</code></b>: <code>sim</code>, <code>t_start</code>, <code>F_DES</code>, <code>fm_prev</code>,
+<code>win</code>, <code>a_prev</code>, <code>fn_last</code>, <code>info0</code>. Restano nell'ambiente, e le usa <code>step</code>.</li>
+</ul>
+<p>L'actor non vede mai la seconda lista: vede solo i 54 numeri.</p>""")
 t("""<h3>Cosa vede l'actor: _obs</h3>
 <p>Prima le scale, il terzo gruppo di costanti. Un errore di forza vale qualche centesimo di newton, una velocità qualche centesimo
 di m/s, una derivata qualche N/s. Una rete impara male se un ingresso vale 0.001 e un altro 5: i pesi del primo strato dovrebbero avere
@@ -569,6 +772,24 @@ o, info = env.reset(seed=5, options=dict(k_ant=480.0, k_lat=800.0, delay_steps=8
 print(info["k_ant"], info["k_lat"], info["delay_steps"], env.sim.ft.buf.maxlen)
 print(env.sim.tissue.stiff)""", nota="""Con le opzioni: il paziente e il ritardo scelti a mano arrivano davvero nel simulatore (la coda
 del sensore ha 8 + 1 posti).""")
+prova("""import numpy as np
+from sac_env import AdmittanceEnv, N_SIM, N_WIN
+env = AdmittanceEnv()
+o, info = env.reset(seed=5)
+t, nc, fm = np.array(env.sim.log["t"]), np.array(env.sim.log["ncontact"]), np.array(env.sim.log["fmeas"])
+print("millisecondi simulati dentro reset:", len(t))
+print("la forza vera supera 1 mN a       ", round(t[np.argmax(nc > 0)], 3), "s")
+print("la forza misurata supera 2 N a    ", round(env.sim.traj.t_contact, 3), "s")
+print("la scansione parte (t_start) a    ", round(env.t_start, 3), "s")
+vere = env.F_DES - fm[-N_SIM * N_WIN:].reshape(N_WIN, N_SIM).mean(axis=1)
+copie = np.array(env.win)
+print("finestra: copie", round(copie[0], 4), "N, storia vera da", round(vere.min(), 4), "a", round(vere.max(), 4), "N")
+print("differenza massima fra le due:", round(np.abs(vere - copie).max(), 4), "N")""",
+      titolo="Prova: dentro reset", nota="""Il registro della simulazione conferma la linea del tempo dell'inizio del capitolo:
+quanti millisecondi gira <code>reset</code>, quando la sonda tocca (<code>ncontact</code> è la forza vera sopra 1 mN), quando la
+forza misurata passa i 2 N e quando parte la
+scansione. Le ultime due righe confrontano le 50 copie con le 50 medie vere degli ultimi 500 ms: la differenza è di
+centesimi di newton.""")
 verifica(4)
 t("""<p><b>Cosa hai adesso.</b> Ogni episodio ha un paziente nuovo, la sonda è già sulla pelle e la scansione è appena partita; l'actor
 riceve la sua prima osservazione. Manca il passo: dare un'azione e far avanzare il mondo.</p>

@@ -1,9 +1,7 @@
 from sac_env import AdmittanceEnv
 env = AdmittanceEnv()
-print(env.action_space)
-print(env.observation_space.shape, env.observation_space.dtype)
-print(env.v_contact, env.episode_s, env.sim)
-print(AdmittanceEnv(v_contact=0.05).v_contact)
-env.action_space.seed(0)
-print(env.action_space.sample())
-
+o, info = env.reset(seed=5)
+for k, v in info.items():
+    print(f"{k:13s} {v:.4f}")
+print("t_start", round(env.t_start, 3), "  forma", o.shape, o.dtype)
+print("finestra", o[:3], "...  ultimi 4:", o[50:])
