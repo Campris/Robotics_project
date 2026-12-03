@@ -164,17 +164,27 @@ class SAC:
     # ================================================================= LIVELLO 14
     @torch.no_grad()
     def aggiorna_target(self):
-        # TODO: soft update dei due target
-        raise NotImplementedError("LIVELLO 14: SAC.aggiorna_target")
+        
+        for net, net_t in ((self.q1, self.q1_t), (self.q2, self.q2_t)): #aggiorno q target con soft update, per ogni coppia di reti (q1, q1_t) e (q2, q2_t)
+            for p, p_t in zip(net.parameters(), net_t.parameters()):
+                p_t.mul_(1.0 - self.rho).add_(self.rho * p)
 
-    def update(self, buf, batch_size=256):
-        # TODO: pesca, critic, actor e alpha, target
-        raise NotImplementedError("LIVELLO 14: SAC.update")
+    def update(self, buf, batch_size=256): 
+        o, a, r, o2, d = buf.sample(batch_size) #prendo un batch di transizioni dalla memoria
+        loss_q = self.aggiorna_critic(o, a, r, o2, d) #aggiorno i critic con le transizioni campionate e calcolo la perdita totale del critic
+        loss_pi, alpha = self.aggiorna_actor_e_alpha(o) #aggiorno l'attore e la temperatura alpha con le transizioni campionate e calcolo la perdita dell'attore e il valore corrente della temperatura alpha
+        self.aggiorna_target() #aggiorno le reti target dei critic con soft update
+        return loss_q, loss_pi, alpha #ritorna i valori della perdita totale del critic, della perdita dell'attore e del valore corrente della temperatura alpha come float
 
     def save(self, path):
-        # TODO: torch.save di un dict con i pesi e log_alpha
-        raise NotImplementedError("LIVELLO 14: SAC.save")
+        torch.save(dict(actor=self.actor.state_dict(), q1=self.q1.state_dict(), q2=self.q2.state_dict(),
+                        q1_t=self.q1_t.state_dict(), q2_t=self.q2_t.state_dict(), log_alpha=self.log_alpha.detach()),
+                   path)
 
     def load(self, path):
-        # TODO: il contrario di save
-        raise NotImplementedError("LIVELLO 14: SAC.load")
+        sd = torch.load(path)
+        self.actor.load_state_dict(sd["actor"])
+        for k in ("q1", "q2", "q1_t", "q2_t"):
+            getattr(self, k).load_state_dict(sd[k])
+        with torch.no_grad():
+            self.log_alpha.copy_(sd["log_alpha"])
