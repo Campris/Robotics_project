@@ -142,11 +142,25 @@ class SAC:
         loss.backward() #calcola i gradienti della perdita totale del critic rispetto ai parametri dei critic Q1 e Q2 utilizzando il backpropagation
         self.q_opt.step() #faccio uno step di ottimizzazione per aggiornare i parametri dei critic Q1 e Q2 in base ai gradienti calcolati
         return loss.item() #ritorna il valore della perdita totale del critic come float
+    
     # ================================================================= LIVELLO 13
     def aggiorna_actor_e_alpha(self, o):
-        # TODO: loss dell'actor, un passo; loss di alpha, un passo
-        raise NotImplementedError("LIVELLO 13: SAC.aggiorna_actor_e_alpha")
-
+        a, logp, _ = self.actor.sample(o) #campiona un'azione dall'attore (policy) utilizzando l'osservazione, ottenendo l'azione campionata, la log-probabilità e l'azione deterministica
+        q = torch.min(self.q1(o, a), self.q2(o, a)) #calcola il valore Q minimo tra le stime dei critic Q1 e Q2 per l'osservazione e l'azione campionata
+        loss_pi = (self.alpha * logp - q).mean() #calcola la perdita dell'attore come la media della differenza tra la temperatura alpha moltiplicata per la log-probabilità dell'azione campionata e il valore Q minimo calcolato in precedenza
+        self.pi_opt.zero_grad() #azzero i gradienti accumulati nell'ottimizzatore dell'attore prima del backpropagation
+        loss_pi.backward() #faccio un passo di backpropagation per calcolare i gradienti della perdita dell'attore rispetto ai parametri dell'attore
+        self.pi_opt.step() #faccio uno step di ottimizzazione per aggiornare i parametri dell'attore in base ai gradienti calcolati
+        
+    
+        loss_alpha = -(self.log_alpha * (logp.detach() + self.target_entropy)).mean() #perdita per l'aggiornamento della temperatura alpha, calcolata come la media della differenza tra il parametro logaritmico della temperatura alpha moltiplicato per la somma della log-probabilità dell'azione campionata (staccata dal grafo computazionale) e l'entropia target
+        self.a_opt.zero_grad() #azzero i gradienti accumulati nell'ottimizzatore della temperatura alpha prima del backpropagation
+        loss_alpha.backward() #faccio un passo di backpropagation per calcolare i gradienti della perdita della temperatura alpha rispetto al parametro logaritmico della temperatura alpha
+        self.a_opt.step() #faccio uno step di ottimizzazione per aggiornare il parametro logaritmico della temperatura alpha in base ai gradienti calcolati
+        return loss_pi.item(), self.alpha #ritorna il valore della perdita dell'attore e il valore corrente della temperatura alpha come float
+    
+    
+ 
     # ================================================================= LIVELLO 14
     @torch.no_grad()
     def aggiorna_target(self):
