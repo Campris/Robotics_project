@@ -43,7 +43,7 @@ def tabella_muro():
 
 
 # =====================================================================================================================
-cap("quadro", "", "Il quadro: chi fa cosa, e quando", "la risposta sullo scheletro, i quattro file, il giro del training, "
+cap("quadro", "", "Il quadro: chi fa cosa, e quando", "la risposta sullo scheletro, i file, il giro del training, "
     "un episodio nel tempo", corto="Il quadro")
 t("""
 <h3>Lo scheletro: rifarlo da zero o no?</h3>
@@ -54,14 +54,14 @@ chiama, cosa deve restituire. Se sai rispondere a queste tre domande, lo schelet
 sac_env.py</a> ricava ogni metodo dalle regole di Gymnasium; il capitolo <a href="#sac-mappa">Il SAC sul tuo codice</a> ricava ogni
 pezzo di <code>sac.py</code> dalle equazioni. Da lì in poi scrivi tu, poche righe alla volta, e provi ogni pezzo appena scritto.</p>
 
-<h3>Quattro file, e perché separati</h3>
+<h3>I file, e perché separati</h3>
 """)
 html("""<div class="tabw"><table class="tab">
 <tr><th>file</th><th>cosa contiene</th><th>cosa conosce</th><th>cosa non conosce</th></tr>
 <tr><td><code>sac_env.py</code></td><td>l'ambiente <code>AdmittanceEnv</code>: il tuo simulatore visto da un agente</td><td>MuJoCo, l'ammettenza, il paziente, le forze</td><td>le reti neurali</td></tr>
 <tr><td><code>sac.py</code></td><td>l'agente: memoria, critic, actor, le tre loss</td><td>PyTorch e la matematica del SAC</td><td>il robot: vede solo vettori di numeri</td></tr>
 <tr><td><code>train_sac.py</code></td><td>il ciclo che fa parlare i due</td><td>i nomi dei metodi dei due file sopra</td><td>la fisica e le equazioni</td></tr>
-<tr><td><code>eval_sac.py</code></td><td>l'esame, dopo il training</td><td>l'ambiente e l'actor allenato</td><td>come si allena</td></tr>
+<tr><td><code>prova_sac.py</code>, <code>confronto_sac.py</code></td><td>l'esame, dopo il training: lo stesso episodio con l'ammettenza sola e con l'actor</td><td>l'ambiente e l'actor allenato</td><td>come si allena</td></tr>
 </table></div>""")
 t("""
 <p>La separazione serve a collaudare un pezzo alla volta. L'ambiente lo provi con azioni fisse (livello 7), senza una riga di

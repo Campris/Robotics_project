@@ -1,5 +1,5 @@
 # Parte C (il training, train_sac.py) della guida «Costruiamo il SAC».
-from dsl import K, SR, cap, parte, prova, scrivi, t, verifica
+from dsl import K, SR, cap, html, leggi, parte, prova, scrivi, t, verifica
 
 T = "train_sac.py"
 
@@ -149,21 +149,3 @@ prova("$ $PY train_sac.py --env ammettenza --steps 3000 --learning-starts 2500 -
 ritardo estratti. Con 2500 passi a caso e 200 aggiornamenti il ritorno non vuol dire ancora niente.""")
 t("""<p><b>Cosa hai adesso.</b> Tutto il codice del SAC: l'ambiente, l'agente, il ciclo. Ogni pezzo collaudato.</p>
 <pre class="cmd">git add -A && git commit -m "Livello 15: ciclo di training, collaudo su Pendulum"</pre>""")
-
-# =====================================================================================================================
-cap("poi", "", "E adesso: i due training e l'esame", "cosa lanciare, quanto dura, dove continua il percorso", corto="E poi")
-t("""
-<p>Il codice è finito. Restano i due training decisi nel piano, e il confronto con le baseline.</p>
-<ol>
-<li><b>Primo training, 2 cm/s.</b> Con <code>V_CONTACT = 0.02</code> in <code>sac_env.py</code>:
-<code>$PY train_sac.py --env ammettenza --steps 300000</code>. Circa 53 minuti; escono <code>out_sac/sac_ammettenza_v2.pt</code> e
-<code>out_sac/log_ammettenza_v2.csv</code>.</li>
-<li><b>Secondo training, 5 cm/s.</b> Cambi solo la riga ⟦sac_env.py|V_CONTACT = 0.02⟧ in <code>V_CONTACT = 0.05</code> e rilanci lo
-stesso comando. Escono i file <code>_v5</code>, accanto ai primi.</li>
-<li><b>L'esame.</b> <code>eval_sac.py</code> fa giocare le quattro politiche (nominale, B ×0.8, oracolo, SAC) sugli stessi 36
-episodi, per ogni V_CONTACT di cui esistono i pesi.</li>
-</ol>
-<p>Questi due passi (livelli 16 e 17) e le tre pagine di riferimento (la scheda del SAC, il metodo per qualunque problema, cosa fare
-quando il training non impara) sono nella guida di prima, <code>studio_sac/guida.html</code>: le loro verifiche sono le stesse,
-<code>./studio_sac/verifica 16</code> e <code>17</code>.</p>
-""")

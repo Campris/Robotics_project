@@ -24,8 +24,9 @@ SK, SOL = os.path.join(STUDIO, "scheletri"), os.path.join(STUDIO, "soluzione")
 BANCO = os.path.join(HERE, "_banco")
 PY = os.path.expanduser("~/Scrivania/Robotics/ppo-minecraft/venv/bin/python")
 CACHE_P = os.path.join(HERE, "cache.json")
-FILES = ("sac_env.py", "sac.py", "train_sac.py", "eval_sac.py")
+FILES = ("sac_env.py", "sac.py", "train_sac.py")
 FINITI = ("sac_env.py", "sac.py", "train_sac.py")      # alla fine della guida devono essere uguali alla soluzione
+GIA_SCRITTI = ("prova_sac.py", "confronto_sac.py")     # si leggono soltanto (blocchi «leggi»), presi dal progetto
 
 sys.path.insert(0, HERE)
 import dsl  # noqa: E402
@@ -38,6 +39,7 @@ def errore(msg):
 
 
 STATE = {f: open(os.path.join(SK, f), encoding="utf-8").read() for f in FILES}
+STATE.update({f: open(os.path.join(PROG, f), encoding="utf-8").read() for f in GIA_SCRITTI})
 for f in FILES:
     if STATE[f] != open(os.path.join(PROG, f), encoding="utf-8").read():
         print(f"attenzione: {f} del progetto non e' piu' lo scheletro (la guida parte dallo scheletro)")
@@ -52,9 +54,17 @@ def righe_con(f, pezzo, stato=None):
     return idx[0]
 
 
+TUOI = {}       # ⟦tuo:file|pezzo⟧: la riga del file com'e' ADESSO nel progetto (i tuoi commenti spostano le righe)
+
+
 def risolvi(x):
     def r(m):
         f, pezzo = m.group(1).split("|", 1)
+        if f.startswith("tuo:"):
+            f = f[4:]
+            if f not in TUOI:
+                TUOI[f] = open(os.path.join(PROG, f), encoding="utf-8").read()
+            return str(righe_con(f, pezzo, TUOI))
         return str(righe_con(f, pezzo))
     return re.sub(r"⟦(.+?)⟧", r, x)
 

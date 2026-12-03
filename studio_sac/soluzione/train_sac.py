@@ -39,22 +39,23 @@ def main():
     ap.add_argument("--out", default="out_sac")
     a = ap.parse_args()
     starts = a.learning_starts or (5_000 if a.env == "pendulum" else 10_000)
-
+    
     np.random.seed(a.seed)
     torch.manual_seed(a.seed)
     torch.set_num_threads(1)
     out = Path(a.out); out.mkdir(exist_ok=True)
-
+    
     env, nome = make_env(a.env)
     print(f"training {nome}: pesi in {out / f'sac_{nome}.pt'}, registro in {out / f'log_{nome}.csv'}", flush=True)
     obs_dim, act_dim = env.observation_space.shape[0], env.action_space.shape[0]
     agent = SAC(obs_dim, act_dim, env.action_space.low, env.action_space.high, gamma=a.gamma)
     buf = ReplayBuffer(obs_dim, act_dim, size=min(1_000_000, a.steps))
     env.action_space.seed(a.seed)
-
+    
     log = open(out / f"log_{nome}.csv", "w", newline="")
     w = csv.writer(log)
     w.writerow(["passo", "episodio", "ritorno", "e_rms", "alpha", "loss_q", "loss_pi", "k_ant", "k_lat", "contratto", "delay_steps", "v_contact", "secondi"])
+
     o, info = env.reset(seed=a.seed)
     ep, ret, e2, t0 = 0, 0.0, [], time.time()
     loss_q = loss_pi = float("nan")
@@ -63,6 +64,7 @@ def main():
             act = env.action_space.sample()
         else:
             act = agent.act(o)
+    
         o2, r, term, trunc, info2 = env.step(act)
         buf.add(o, act, r, o2, float(term))
         o = o2
