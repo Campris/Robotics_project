@@ -22,9 +22,9 @@ class ReplayBuffer:
         self.size, self.ptr, self.full = size, 0, False #definisce la dimensione massima, il puntatore per la prossmia riga da scrivere e se è pieno
         self.obs = np.zeros((size, obs_dim), dtype=np.float32) #definisce l'array per le osservazioni
         self.act = np.zeros((size, act_dim), dtype=np.float32) #definisce l'array per le azioni
-        self.rew = np.zeros(size, dtype=np.float32) #definisce l'array per le ricompense
+        self.rew = np.zeros((size, 1), dtype=np.float32) #definisce l'array per le ricompense
         self.next_obs = np.zeros((size, obs_dim), dtype=np.float32) #definisce l'array per le prossime osservazioni
-        self.done = np.zeros(size, dtype=np.float32) #definisce l'array per i flag di fine episodio
+        self.done = np.zeros((size, 1), dtype=np.float32) #definisce l'array per i flag di fine episodio
 
     def add(self, o, a, r, o2, d):
         

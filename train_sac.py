@@ -20,14 +20,75 @@ from sac import SAC, ReplayBuffer
 
 def make_env(name):
     """(ambiente, nome dei file): Pendulum-v1 e "pendulum", oppure AdmittanceEnv e "ammettenza_v2" (o _v5)."""
-    # TODO
-    raise NotImplementedError("LIVELLO 15: make_env")
+    if name == "pendulum":
+        return gym.make("Pendulum-v1"), "pendulum"
+    from sac_env import AdmittanceEnv
+    env = AdmittanceEnv()
+    return env, f"ammettenza_v{env.v_contact * 100:.0f}"
 
 
 def main():
-    # TODO: opzioni, semi, ambiente, agente, memoria, registro, ciclo di gioco, salvataggi
-    raise NotImplementedError("LIVELLO 15: main")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--env", choices=("pendulum", "ammettenza"), default="ammettenza")
+    ap.add_argument("--steps", type=int, default=300_000)
+    ap.add_argument("--learning-starts", type=int, default=None, help="default: 5000 pendulum, 10000 ammettenza")
+    ap.add_argument("--batch", type=int, default=256)
+    ap.add_argument("--gamma", type=float, default=0.99)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--save-every", type=int, default=20_000)
+    ap.add_argument("--out", default="out_sac")
+    a = ap.parse_args()
+    starts = a.learning_starts or (5_000 if a.env == "pendulum" else 10_000)
+    
+    np.random.seed(a.seed)
+    torch.manual_seed(a.seed)
+    torch.set_num_threads(1)
+    out = Path(a.out); out.mkdir(exist_ok=True)
+    
+    env, nome = make_env(a.env)
+    print(f"training {nome}: pesi in {out / f'sac_{nome}.pt'}, registro in {out / f'log_{nome}.csv'}", flush=True)
+    obs_dim, act_dim = env.observation_space.shape[0], env.action_space.shape[0]
+    agent = SAC(obs_dim, act_dim, env.action_space.low, env.action_space.high, gamma=a.gamma)
+    buf = ReplayBuffer(obs_dim, act_dim, size=min(1_000_000, a.steps))
+    env.action_space.seed(a.seed)
+    
+    log = open(out / f"log_{nome}.csv", "w", newline="")
+    w = csv.writer(log)
+    w.writerow(["passo", "episodio", "ritorno", "e_rms", "alpha", "loss_q", "loss_pi", "k_ant", "k_lat", "contratto", "delay_steps", "v_contact", "secondi"])
 
+    o, info = env.reset(seed=a.seed)
+    ep, ret, e2, t0 = 0, 0.0, [], time.time()
+    loss_q = loss_pi = float("nan")
+    for t in range(a.steps):
+        if t < starts:
+            act = env.action_space.sample()
+        else:
+            act = agent.act(o)
+    
+        o2, r, term, trunc, info2 = env.step(act)
+        buf.add(o, act, r, o2, float(term))
+        o = o2
+        ret += r
+        if "e_rms" in info2:
+            e2.append(info2["e_rms"] ** 2)
+        if t >= starts:
+            loss_q, loss_pi, _ = agent.update(buf, a.batch)
+        if term or trunc:
+            e_rms = float(np.sqrt(np.mean(e2))) if e2 else float("nan")
+            w.writerow([t + 1, ep, f"{ret:.2f}", f"{e_rms:.4f}", f"{agent.alpha:.4f}", f"{loss_q:.4f}",
+                        f"{loss_pi:.4f}", info.get("k_ant", ""), info.get("k_lat", ""), info.get("contratto", ""),
+                        info.get("delay_steps", ""), info.get("v_contact", ""),
+                        f"{time.time() - t0:.0f}"])
+            log.flush()
+            print(f"passo {t + 1:7d}  ep {ep:4d}  ritorno {ret:10.1f}  e_rms {e_rms:.3f}  alpha {agent.alpha:.3f}  "
+                  f"K {info.get('k_ant', 0):.0f}/{info.get('k_lat', 0):.0f}  ritardo {info.get('delay_steps', '-')}  "
+                  f"{time.time() - t0:.0f} s", flush=True)
+            o, info = env.reset()
+            ep, ret, e2 = ep + 1, 0.0, []
+        if (t + 1) % a.save_every == 0:
+            agent.save(out / f"sac_{nome}.pt")
+    agent.save(out / f"sac_{nome}.pt")
+    log.close()
 
 if __name__ == "__main__":
     main()
