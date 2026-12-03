@@ -124,14 +124,24 @@ class SAC:
 
     @torch.no_grad()
     def act(self, o, deterministic=False):
-        # TODO: osservazione -> tensore, azione pescata (o al centro), -> numpy
-        raise NotImplementedError("LIVELLO 11: SAC.act")
+        
+        o = torch.as_tensor(o, dtype=torch.float32).unsqueeze(0) #converte l'osservazione in un tensore PyTorch di tipo float32 e aggiunge una dimensione batch
+        a, _, a_det = self.actor.sample(o) #campiona un'azione dall'attore (policy) utilizzando l'osservazione, ottenendo l'azione campionata, la log-probabilità e l'azione deterministica
+        return (a_det if deterministic else a)[0].numpy() #RITORNA l'azione deterministica se deterministic è True, altrimenti ritorna l'azione campionata, convertita in un array NumPy
 
     # ================================================================= LIVELLO 12
     def aggiorna_critic(self, o, a, r, o2, d):
-        # TODO: voto giusto senza gradiente, due MSE, un passo di q_opt
-        raise NotImplementedError("LIVELLO 12: SAC.aggiorna_critic")
+        with torch.no_grad():
+            a2, logp2, _ = self.actor.sample(o2) #campiona un'azione dall'attore (policy) utilizzando la prossima osservazione, ottenendo l'azione campionata, la log-probabilità e l'azione deterministica
+            v_next = torch.min(self.q1_t(o2, a2), self.q2_t(o2, a2)) - self.alpha * logp2 #calcola il valore target per il critic utilizzando le reti target Q1_t e Q2_t, sottraendo la temperatura alpha moltiplicata per la log-probabilità dell'azione campionata
+            y = r + self.gamma * (1.0 - d) * v_next  #calcola il target di aggiornamento per il critic utilizzando la ricompensa, il fattore di sconto gamma, il flag di fine episodio e il valore target calcolato in precedenza
 
+
+        loss = F.mse_loss(self.q1(o, a), y) + F.mse_loss(self.q2(o, a), y) #Loss function error quadratico medio tra le stime dei critic Q1 e Q2 e il target y, sommando le due perdite per ottenere la perdita totale del critic
+        self.q_opt.zero_grad() #azzera i gradienti accumulati negli ottimizzatori dei critic Q1 e Q2 prima del backpropagation
+        loss.backward() #calcola i gradienti della perdita totale del critic rispetto ai parametri dei critic Q1 e Q2 utilizzando il backpropagation
+        self.q_opt.step() #faccio uno step di ottimizzazione per aggiornare i parametri dei critic Q1 e Q2 in base ai gradienti calcolati
+        return loss.item() #ritorna il valore della perdita totale del critic come float
     # ================================================================= LIVELLO 13
     def aggiorna_actor_e_alpha(self, o):
         # TODO: loss dell'actor, un passo; loss di alpha, un passo
