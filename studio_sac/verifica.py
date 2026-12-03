@@ -77,7 +77,7 @@ def livello_1():
     ok(branch == "sac", f"sei sul branch '{branch}': torna sul branch del SAC con  git switch sac")
     basi = [b for b in BASI if git("merge-base", "--is-ancestor", b, "HEAD")[0] == 0]
     ok(basi, "il branch sac non contiene le funzioni di prof: deve partire da main (1fe2ced) o da prof (1d33254)")
-    for f in ("sac_env.py", "sac.py", "train_sac.py", "eval_sac.py"):
+    for f in ("sac_env.py", "sac.py", "train_sac.py"):
         ok(os.path.exists(os.path.join(PROG, f)), f"manca {f} nella cartella del progetto: copia lo scheletro da studio_sac/scheletri/")
     ft = open(os.path.join(PROG, "ft_sensor.py")).read()
     ok("def randomize_delay" in ft and "def set_delay" in ft, "ft_sensor.py non ha randomize_delay/set_delay: sei davvero su prof?")
@@ -503,21 +503,63 @@ def livello_16():
     ok(float(rows[0]["v_contact"]) == v, f"nel registro v_contact deve essere {v}, la V_CONTACT di sac_env.py")
 
 
+def _e_rms_a_mano(e, opzioni, agent=None):
+    """Un episodio scritto qui, indipendente da prova_sac: seme 0, azione (0, 0) oppure l'actor al centro della nuvola."""
+    o, _ = e.reset(seed=0, options=opzioni)
+    done = False
+    while not done:
+        a = np.zeros(2, dtype=np.float32) if agent is None else agent.act(o, deterministic=True)
+        o, _, term, trunc, _ = e.step(a)
+        done = term or trunc
+    t = np.asarray(e.sim.log["t"])
+    fn = np.asarray(e.sim.log["fn"])[t >= e.t_start]
+    return float(np.sqrt(np.mean((e.F_DES - fn) ** 2)))
+
+
 def livello_17():
-    sys.modules.pop("eval_sac", None)
-    m = importlib.import_module("eval_sac")
-    ok(getattr(m, "MODELLI", None) == {0.02: "out_sac/sac_ammettenza_v2.pt", 0.05: "out_sac/sac_ammettenza_v5.pt"},
-       "eval_sac.py: MODELLI = {0.02: 'out_sac/sac_ammettenza_v2.pt', 0.05: 'out_sac/sac_ammettenza_v5.pt'}")
-    ok(not hasattr(m, "V_TEST"), "V_TEST non serve piu': le velocita' da provare sono le chiavi di MODELLI")
-    ok(getattr(m, "POLITICHE", None) == ("nominale", "B x0.8", "oracolo", "SAC"), "eval_sac.py: POLITICHE nell'ordine nominale, B x0.8, oracolo, SAC")
-    r3 = m.episodio((None, "oracolo", "riposo medio", 11, 0, 0.02))
-    vicino([r3["ret"], r3["e_rms"], r3["over"], r3["under"]], RIF["eval_oracolo"], "episodio oracolo (riposo medio, 11 ms, sussulti 0, 2 cm/s)", rtol=1e-6)
-    ok(getattr(m, "PAZIENTI_TEST", None) == {"riposo min": (410.0, 620.0), "riposo medio": (485.0, 810.0), "riposo max": (560.0, 1000.0)},
-       "eval_sac.py: PAZIENTI_TEST con i tre pazienti a riposo")
-    r1 = m.episodio((None, "nominale", "riposo medio", 11, 1, 0.02))
-    vicino([r1["ret"], r1["e_rms"], r1["over"], r1["under"]], RIF["eval_nominale"], "episodio nominale (riposo medio, 11 ms, sussulti 1, 2 cm/s)", rtol=1e-6)
-    r2 = m.episodio((None, "B x0.8", "riposo max", 21, 0, 0.05))
-    vicino([r2["ret"], r2["e_rms"], r2["over"], r2["under"]], RIF["eval_b08"], "episodio B x0.8 (riposo max, 21 ms, sussulti 0, 5 cm/s)", rtol=1e-6)
+    """Il confronto: confronto_sac.py (36 episodi, ammettenza sola contro actor) e prova_sac.py (un episodio, viewer)."""
+    for f in ("prova_sac.py", "confronto_sac.py"):
+        ok(os.path.exists(os.path.join(PROG, f)), f"manca {f} nella cartella del progetto")
+    for k in ("prova_sac", "confronto_sac"):
+        sys.modules.pop(k, None)
+    m = env_mod()
+    p = importlib.import_module("prova_sac")
+    c = importlib.import_module("confronto_sac")
+    ok(callable(getattr(p, "gioca", None)), "prova_sac.py: manca gioca(env, opzioni, agent=None, viewer=False)")
+    ok(getattr(c, "POLITICHE", None) == ("ammettenza", "SAC"), "confronto_sac.py: POLITICHE = ('ammettenza', 'SAC')")
+    ok(getattr(c, "PAZIENTI", None) == {"riposo min": (410.0, 620.0), "riposo medio": (485.0, 810.0), "riposo max": (560.0, 1000.0)},
+       "confronto_sac.py: PAZIENTI con i tre pazienti a riposo (k_ant, k_lat)")
+    ft = importlib.import_module("ft_sensor")
+    import inspect
+    par = inspect.signature(ft.randomize_delay).parameters
+    rit_max = int(round(par["read_ms"].default[1] + par["act_ms"].default[1]))
+    rit = getattr(c, "RITARDI", ())
+    ok(len(rit) >= 2 and all(1 <= d <= rit_max for d in rit),
+       f"confronto_sac.py: RITARDI {rit} deve stare dentro il range del training, da 1 a {rit_max} passi (randomize_delay)")
+    sus = getattr(c, "SUSSULTI", ())
+    ok(0 in sus and len(sus) >= 2, "confronto_sac.py: SUSSULTI con il caso senza sussulti (0) e almeno un seme con sussulti")
+    nome = f"sac_ammettenza_v{m.V_CONTACT * 100:.0f}.pt"
+    ok(nome in open(os.path.join(PROG, "confronto_sac.py")).read(),
+       f"confronto_sac.py: i pesi di default devono essere out_sac/{nome}, quelli della V_CONTACT di sac_env.py")
+
+    opz = dict(k_ant=485.0, k_lat=810.0, delay_steps=6, events_seed=1)
+    print("  ammettenza sola: confronto_sac.episodio contro un episodio scritto qui (circa 20 s)")
+    r = c.episodio((None, "ammettenza", "riposo medio", 6, 1))
+    for k in ("politica", "paziente", "ritardo", "sussulti", "e_rms", "sopra", "sotto"):
+        ok(k in r, f"confronto_sac.episodio deve restituire la chiave '{k}'")
+    vicino(r["e_rms"], _e_rms_a_mano(m.AdmittanceEnv(), opz), "e_rms dell'ammettenza sola (azione 0, 0, seme 0)", rtol=1e-9)
+
+    print("  con l'actor: stessi disturbi, azione deterministica (circa 20 s)")
+    s = sac_mod()
+    env = m.AdmittanceEnv()
+    torch.manual_seed(5)
+    ag = s.SAC(env.observation_space.shape[0], 2, env.action_space.low, env.action_space.high)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "pesi.pt")
+        ag.save(path)
+        r2 = c.episodio((path, "SAC", "riposo medio", 6, 1))
+    vicino(r2["e_rms"], _e_rms_a_mano(env, opz, ag), "e_rms con l'actor (pesi caricati, deterministic=True, seme 0)", rtol=1e-9)
+    ok(r2["e_rms"] != r["e_rms"], "con l'actor l'episodio deve cambiare: l'azione del SAC non arriva all'ambiente?")
 
 
 LIVELLI = {str(n): globals()[f"livello_{n}"] for n in range(1, 18)}
