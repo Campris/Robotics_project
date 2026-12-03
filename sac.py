@@ -18,20 +18,35 @@ class ReplayBuffer:
     """Memoria circolare di transizioni (o, a, r, o2, d)."""
 
     def __init__(self, obs_dim, act_dim, size=1_000_000):
-        # TODO: self.size, self.ptr, self.full; cinque tabelle numpy float32
-        raise NotImplementedError("LIVELLO 8: ReplayBuffer.__init__")
+        
+        self.size, self.ptr, self.full = size, 0, False #definisce la dimensione massima, il puntatore per la prossmia riga da scrivere e se è pieno
+        self.obs = np.zeros((size, obs_dim), dtype=np.float32) #definisce l'array per le osservazioni
+        self.act = np.zeros((size, act_dim), dtype=np.float32) #definisce l'array per le azioni
+        self.rew = np.zeros(size, dtype=np.float32) #definisce l'array per le ricompense
+        self.next_obs = np.zeros((size, obs_dim), dtype=np.float32) #definisce l'array per le prossime osservazioni
+        self.done = np.zeros(size, dtype=np.float32) #definisce l'array per i flag di fine episodio
 
     def add(self, o, a, r, o2, d):
-        # TODO: scrivi la riga ptr, avanza ptr, gira a 0 quando e' piena
-        raise NotImplementedError("LIVELLO 8: ReplayBuffer.add")
+        
+        self.obs[self.ptr] = o #scrive l'osservazione corrente nella riga puntata da ptr
+        self.act[self.ptr] = a #scrive l'azione corrente nella riga puntata da ptr
+        self.rew[self.ptr] = r #scrive la ricompensa corrente nella riga puntata da ptr
+        self.next_obs[self.ptr] = o2 #scrive la prossima osservazione nella riga puntata da ptr
+        self.done[self.ptr] = d #scrive il flag di fine episodio nella riga puntata da ptr
+        self.ptr +=1 #incrementa il puntatore per la prossima riga da scrivere
+        
+        if self.ptr == self.size: #se il puntatore raggiunge la dimensione massima, significa che la memoria è piena
+            
+            self.full = True #imposta il flag di memoria piena a True
+            self.ptr = 0 #resetta il puntatore a 0 per sovrascrivere le vecchie transizioni ho finito di scrivere tutte le righe della memoria
 
     def __len__(self):
-        # TODO: quante righe sono gia' scritte
-        raise NotImplementedError("LIVELLO 8: ReplayBuffer.__len__")
-
+        
+        return self.size if self.full else self.ptr #ritorna la dimensione della memoria se è piena, altrimenti ritorna il puntatore che indica quante righe sono state scritte
+    
     def sample(self, batch_size):
-        # TODO: batch_size righe a caso fra quelle scritte, come 5 tensori torch
-        raise NotImplementedError("LIVELLO 8: ReplayBuffer.sample")
+        idx = np.random.randint(0, len(self), size=batch_size) #estrae un batch di indici casuali dalla memoria
+        return tuple(torch.as_tensor(x[idx], dtype=torch.float32) for x in (self.obs, self.act, self.rew, self.next_obs, self.done)) #ritorna un tuple di tensori contenenti le transizioni campionate dalla memoria
 
 
 # ===================================================================== LIVELLO 9: il critic
@@ -39,12 +54,17 @@ class QNet(nn.Module):
     """Critic: (o, a) -> Q(o, a), forma (B, 1)."""
 
     def __init__(self, obs_dim, act_dim, hidden=256):
-        # TODO: super().__init__(); self.net: 3 strati lineari, ReLU dopo i primi due
-        raise NotImplementedError("LIVELLO 9: QNet.__init__")
+        
+        super().__init__()
+        self.net = nn.Sequential(nn.Linear(obs_dim + act_dim, hidden), #56 feature di input (osservazione + azione) -> 256 out feature, con funzione di attivazione ReLU
+                                 nn.ReLU(),  #ReLU come funzione di attivazione 
+                                 nn.Linear(hidden, hidden), #256 feature di input -> 256 out feature, con funzione di attivazione ReLU
+                                 nn.ReLU(),  #ReLU come funzione di attivazione
+                                 nn.Linear(hidden, 1)) #256 feature di input -> 1 out feature (Q-value)
 
     def forward(self, o, a):
-        # TODO: o e a attaccati, dentro self.net
-        raise NotImplementedError("LIVELLO 9: QNet.forward")
+        
+           return self.net(torch.cat([o, a], dim=-1)) #concatena le osservazioni e le azioni lungo l'ultima dimensione e le passa attraverso la rete per ottenere il Q-value
 
 
 # ===================================================================== LIVELLO 10: l'actor
@@ -52,29 +72,55 @@ class Actor(nn.Module):
     """Policy gaussiana schiacciata dalla tanh nel range dell'azione."""
 
     def __init__(self, obs_dim, act_dim, act_low, act_high, hidden=256):
-        # TODO: super().__init__(); corpo, due teste (mu, log_std), due buffer (scale, bias)
-        raise NotImplementedError("LIVELLO 10: Actor.__init__")
+        super().__init__()
+        self.body = nn.Sequential(nn.Linear(obs_dim, hidden), nn.ReLU(), nn.Linear(hidden, hidden), nn.ReLU()) #rete neurale con due layer nascosti da 256 neuroni e funzione di attivazione ReLU
+        self.mu = nn.Linear(hidden, act_dim) #layer lineare per calcolare la media della distribuzione gaussiana delle azioni
+        self.log_std = nn.Linear(hidden, act_dim) #layer lineare per calcolare il logaritmo della deviazione standard della distribuzione gaussiana delle azioni
+        self.register_buffer("scale", torch.as_tensor((act_high - act_low) / 2.0, dtype=torch.float32)) #buffer per memorizzare la scala dell'azione
+        self.register_buffer("bias", torch.as_tensor((act_high + act_low) / 2.0, dtype=torch.float32)) #buffer per memorizzare il bias dell'azione
 
     def forward(self, o):
-        # TODO: (mu, log_std) con log_std limitato
-        raise NotImplementedError("LIVELLO 10: Actor.forward")
+        h = self.body(o) #  passa l'osservazione attraverso la rete neurale per ottenere le feature nascoste
+        return self.mu(h), torch.clamp(self.log_std(h), LOG_STD_MIN, LOG_STD_MAX) #  calcola la media e il logaritmo della deviazione standard della distribuzione gaussiana delle azioni, limitando il logaritmo della deviazione standard tra LOG_STD_MIN e LOG_STD_MAX
 
     def sample(self, o):
-        # TODO: (a, logp, a_det)
-        raise NotImplementedError("LIVELLO 10: Actor.sample")
+        mu, log_std = self(o) #Passa l'osservazione attraverso la rete neurale per ottenere la media e il logaritmo della deviazione standard della distribuzione gaussiana delle azioni
+        normal = torch.distributions.Normal(mu, log_std.exp())
+        u = normal.rsample() #Campiona un'azione dalla distribuzione gaussiana utilizzando il metodo rsample() per consentire il calcolo del gradiente
+        y = torch.tanh(u) #Applica la funzione tanh all'azione campionata per schiacciarla nel range [-1, 1]
+        a = y * self.scale + self.bias #Scala e trasla l'azione schiacciata per ottenere l'azione finale nel range dell'azione
+        logp = normal.log_prob(u) - torch.log(self.scale * (1.0 - y.pow(2)) + 1e-6) #Calcola la log-probabilità dell'azione campionata, tenendo conto della trasformazione tanh e della scala dell'azione
+        logp = logp.sum(dim=-1, keepdim=True) #Somma le log-probabilità lungo l'ultima dimensione per ottenere la log-probabilità totale dell'azione campionata
+        a_det = torch.tanh(mu) * self.scale + self.bias #Calcola l'azione deterministica (senza rumore) utilizzando la media della distribuzione gaussiana, applicando la funzione tanh e scalando e traslando l'azione nel range dell'azione
+        return a, logp, a_det
 
 
 # ===================================================================== LIVELLO 11: l'agente
 class SAC:
     def __init__(self, obs_dim, act_dim, act_low, act_high, gamma=0.99, rho=0.005,
                  lr_q=1e-3, lr_pi=3e-4, lr_alpha=1e-3, hidden=256):
-        # TODO: actor, q1, q2, q1_t, q2_t (senza gradiente), tre ottimizzatori, log_alpha, target_entropy, gamma, rho
-        raise NotImplementedError("LIVELLO 11: SAC.__init__")
+        
+        self.actor = Actor(obs_dim, act_dim, act_low, act_high, hidden) #Genera l'attore (policy) con le dimensioni dell'osservazione, dell'azione, i limiti dell'azione e il numero di neuroni nascosti
+        self.q1 = QNet(obs_dim, act_dim, hidden) #Genera il primo critic (Q1) con le dimensioni dell'osservazione, dell'azione e il numero di neuroni nascosti
+        self.q2 = QNet(obs_dim, act_dim, hidden)  #Genera il secondo critic (Q2) con le dimensioni dell'osservazione, dell'azione e il numero di neuroni nascosti
+        self.q1_t = copy.deepcopy(self.q1) #rete target copiata dal primo critic (Q1) per stabilizzare l'addestramento
+        self.q2_t = copy.deepcopy(self.q2) #rete target copiata dal secondo critic (Q2) per stabilizzare l'addestramento
+        for p in list(self.q1_t.parameters()) + list(self.q2_t.parameters()): 
+            p.requires_grad_(False)
+            
+        #OTTIMIZZATORI che cambiano i parameteri della rete neurale in base al gradiente calcolato durante il backpropagation
+        self.q_opt = torch.optim.Adam(list(self.q1.parameters()) + list(self.q2.parameters()), lr=lr_q) #ottimizzatore per i critic (Q1 e Q2) con il learning rate lr_q
+        self.pi_opt = torch.optim.Adam(self.actor.parameters(), lr=lr_pi) #ottimizzatore per l'attore (policy) con il learning rate lr_pi
+        self.log_alpha = torch.zeros(1, requires_grad=True) #parametro logaritmico della temperatura alpha, inizializzato a zero e con il gradiente abilitato per l'ottimizzazione
+        self.a_opt = torch.optim.Adam([self.log_alpha], lr=lr_alpha) #ottimizzatore per il parametro logaritmico della temperatura alpha con il learning rate lr_alpha
+        self.target_entropy = -float(act_dim) #entropia target desiderata per la politica, calcolata come il negativo della dimensione dell'azione
+        self.gamma, self.rho = gamma, rho #fattore di sconto per il calcolo del valore futuro e fattore di aggiornamento soft per le reti target
+        
+        
 
     @property
     def alpha(self):
-        # TODO: exp(log_alpha) come numero
-        raise NotImplementedError("LIVELLO 11: SAC.alpha")
+        return self.log_alpha.exp().item() #converte il parametro logaritmico della temperatura alpha in un valore scalare positivo utilizzando l'esponenziale e lo restituisce come float
 
     @torch.no_grad()
     def act(self, o, deterministic=False):

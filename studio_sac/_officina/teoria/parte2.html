@@ -1,0 +1,533 @@
+
+<!-- ================================================================================ 6 -->
+<section id="gradiente">
+<header class="sh"><span class="num">6</span><h2>Il gradiente: da che parte muovere ogni peso</h2>
+<p class="sub">si cambiano i pesi della rete, non i voti; il gradiente dice a ogni peso il suo verso</p></header>
+<div class="prosa">
+<p>$Q_1$ non è una tabella di voti: è una rete con 80 641 pesi, e il voto $Q_1(s, a)$ è quello che la rete calcola con quei pesi.
+Indichiamo tutti i pesi dei critic con θ. Per cambiare i voti si cambiano i pesi, e cambiando i pesi cambia anche il voto delle coppie
+simili che non erano nel mucchio: è così che la rete <b>generalizza</b>, ed è anche il motivo per cui servono le copie lente.</p>
+<h3>Che cosa è il gradiente</h3>
+<p>La loss dipende dai pesi: $L_Q(θ)$. Per ogni peso, la derivata $∂L_Q/∂θ_j$ è un numero che dice <b>di quanto cresce la loss se
+quel peso cresce di un pochino</b>. Il gradiente è l'elenco di questi numeri, uno per peso: 161 282 numeri per i due critic. Il segno
+dice il verso (positivo: aumentando il peso la loss sale), il valore dice quanto quel peso conta.</p>
+<p>La <b>discesa del gradiente</b> sposta ogni peso nel verso opposto al suo gradiente, cioè dove la loss scende, di un passo
+proporzionale al gradiente:</p>
+</div>
+<div class="f"><span class="m">θ_j ← θ_j − lr·∂L/∂θ_j</span>
+<span class="nota">lr, il learning rate, è un numero piccolo: decide quanto è lungo il passo</span></div>
+<div class="prosa">
+<h3>Un critic con un peso solo, con i numeri</h3>
+<p>Prendi un critic ridotto all'osso: un solo peso w e un solo ingresso x, con voto $Q = w·x$. Riga del mucchio: x = 2, w = 5,
+quindi Q = 10, ed etichetta y = 10.2 (quella del passo 4).</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">L = (Q − y)^2 = (10 − 10.2)^2 = 0.04</span></div><div class="cm">la loss di questa riga</div></div>
+<div class="r"><div class="fx"><span class="m">∂L/∂w = 2·(Q − y)·x = 2·(−0.2)·2 = −0.8</span></div><div class="cm"><b>regola della catena</b>: L dipende da Q, e Q dipende da w; ∂Q/∂w = x</div></div>
+<div class="r"><div class="fx"><span class="m">w ← 5 − 0.001·(−0.8) = 5.0008</span></div><div class="cm">gradiente negativo: il peso <b>sale</b></div></div>
+<div class="r fin"><div class="fx"><span class="m">Q = 5.0008·2 = 10.0016</span></div><div class="cm">il voto si è avvicinato a 10.2, di poco</div></div>
+</div>
+<div class="prosa">
+<p><b>Il segno fa la cosa giusta da solo.</b> Il voto era troppo basso (Q &lt; y), quindi $Q − y$ è negativo; con x positivo il
+gradiente è negativo, e il meno della discesa fa salire w. Se il voto fosse stato troppo alto, tutto si sarebbe ribaltato. Nessuno deve
+scrivere «se il voto è basso alzalo»: è nella derivata.</p>
+<p><b>Il passo è piccolo apposta.</b> Il voto si è mosso di 0.0016 su 0.2 di distanza. Non è un difetto: y è rumoroso (una pescata
+sola), e un passo grande farebbe saltare il critic dietro a ogni rumore. Tanti passi piccoli fanno la media (passo 5).</p>
+<h3>Con tanti strati: la retropropagazione</h3>
+<p>Una rete vera ha strati in fila: ogni strato prende i numeri dello strato prima, li combina con i suoi pesi e passa il risultato
+avanti. Un peso del primo strato influisce sul voto solo <i>attraverso</i> tutti gli strati dopo. La regola della catena dice che la sua
+derivata è un prodotto lungo quel percorso. Esempio con due strati: $h = relu(w_1·x)$ e $Q = w_2·h$.</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">∂L/∂Q = 2·(Q − y)</span></div><div class="cm">il <b>segnale d'errore</b> del passo 5: è uguale per tutti i pesi</div></div>
+<div class="r"><div class="fx"><span class="m">∂L/∂w_2 = ∂L/∂Q · h</span></div><div class="cm">l'ultimo strato: quanto w₂ conta per Q, cioè h</div></div>
+<div class="r fin"><div class="fx"><span class="m">∂L/∂w_1 = ∂L/∂Q · w_2 · x</span></div><div class="cm">il primo strato: il segnale torna indietro attraverso w₂ (e vale 0 se la relu era spenta)</div></div>
+</div>
+<div class="prosa">
+<p>Si vede perché il calcolo parte dalla fine: $∂L/∂Q$ serve a tutti, e ogni strato riusa quello che ha già calcolato lo strato dopo.
+<code>backward()</code> fa esattamente questo per tutti i pesi in una passata sola, all'indietro, e si chiama <b>retropropagazione</b>.
+Ogni peso riceve: il segnale d'errore, moltiplicato per quanto quel peso influisce sul voto.</p>
+<h3>Il mucchio: un passo per mucchio, non per riga</h3>
+<p>La loss è una media sulle 256 righe, e il gradiente di una media è la media dei gradienti. Ogni riga «vota» una direzione per i pesi,
+quella che avvicina la <i>sua</i> Q alla <i>sua</i> y, e il passo va nella direzione media. Righe che chiedono cose opposte si
+compensano, mentre righe che chiedono la stessa cosa si sommano. Per questo si fa <b>un passo solo per mucchio</b>.</p>
+<p><b>zero_grad.</b> PyTorch non sostituisce i gradienti vecchi: ci somma sopra quelli nuovi. Ogni passo comincia quindi azzerandoli,
+altrimenti il passo userebbe anche i gradienti del mucchio prima.</p>
+</div>
+<p class="ponte"><b>Quindi.</b> La discesa semplice usa lo stesso lr per tutti i pesi, e ha due problemi. Pesi con gradienti grandi
+fanno passi enormi, mentre pesi con gradienti minuscoli restano quasi fermi. E con y rumorosi la direzione cambia da un mucchio all'altro.
+Serve un passo su misura per ogni peso: Adam.</p>
+</section>
+
+<!-- ================================================================================ 7 -->
+<section id="adam">
+<header class="sh"><span class="num">7</span><h2>Adam: un passo su misura per ogni peso</h2>
+<p class="sub">due medie mobili per peso: una dice la direzione, l'altra la scala</p></header>
+<div class="prosa">
+<p>Adam usa lo stesso gradiente $g$ di <code>backward()</code>, ma non lo usa così com'è. Per ogni peso tiene due memorie, m e v, e le
+aggiorna a ogni passo:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">m ← 0.9·m + 0.1·g</span></div><div class="cm"><b>media mobile del gradiente</b>: la direzione recente. Ricorda circa gli ultimi 1/(1 − 0.9) = 10 passi</div></div>
+<div class="r"><div class="fx"><span class="m">v ← 0.999·v + 0.001·g^2</span></div><div class="cm"><b>media mobile del gradiente al quadrato</b>: quanto è grande di solito, segno a parte. Ricorda circa gli ultimi 1000 passi</div></div>
+<div class="r"><div class="fx"><span class="m">m̂ = m/(1 − 0.9^k),   v̂ = v/(1 − 0.999^k)</span></div><div class="cm"><b>correzione d'avvio</b> (k = numero del passo): m e v partono da zero e all'inizio sarebbero troppo piccoli</div></div>
+<div class="r fin"><div class="fx"><span class="m">peso ← peso − lr·m̂/(√v̂ + 10^{−8})</span></div><div class="cm"><b>il passo</b>: la direzione divisa per la scala. Il 10⁻⁸ evita solo di dividere per zero</div></div>
+</div>
+<div class="prosa">
+<p><b>La correzione d'avvio.</b> Al primo passo m = 0.9·0 + 0.1·g = 0.1·g: dieci volte troppo piccolo, perché la media «crede» che i
+passi precedenti avessero gradiente zero. Dividendo per $1 − 0.9^1 = 0.1$ si torna a g. Dopo qualche decina di passi il fattore è quasi 1
+e la correzione sparisce da sola. Per v vale lo stesso, con 0.999 (gli servono qualche migliaio di passi).</p>
+<h3>Che cosa fa il rapporto m̂/√v̂, con i numeri</h3>
+<p>Un peso solo, lr = 0.001, e tre storie di gradienti diverse. L'ultima colonna è il rapporto $m̂/√v̂$: il passo sul peso è lr volte
+questo numero, col segno cambiato.</p>
+</div>
+<div class="tabw"><table class="tab">
+<thead><tr><th>storia del gradiente</th><th class="n">passo k</th><th class="n">g</th><th class="n">m̂</th><th class="n">√v̂</th><th class="n">m̂/√v̂</th><th>il peso si sposta di</th></tr></thead>
+<tbody>
+<tr><td>sempre −0.8</td><td class="n">1, 2, 3, …</td><td class="n">−0.8</td><td class="n">−0.8</td><td class="n">0.8</td><td class="n">−1.00</td><td>+0.001 a ogni passo</td></tr>
+<tr><td>sempre −80</td><td class="n">1, 2, 3, …</td><td class="n">−80</td><td class="n">−80</td><td class="n">80</td><td class="n">−1.00</td><td>+0.001: uguale</td></tr>
+<tr><td>sempre −0.008</td><td class="n">1, 2, 3, …</td><td class="n">−0.008</td><td class="n">−0.008</td><td class="n">0.008</td><td class="n">−1.00</td><td>+0.001: uguale</td></tr>
+<tr><td rowspan="4">alterna −0.8 e +0.8</td><td class="n">1</td><td class="n">−0.8</td><td class="n">−0.800</td><td class="n">0.8</td><td class="n">−1.00</td><td>+0.001</td></tr>
+<tr><td class="n">2</td><td class="n">+0.8</td><td class="n">+0.042</td><td class="n">0.8</td><td class="n">+0.05</td><td>−0.00005</td></tr>
+<tr><td class="n">3</td><td class="n">−0.8</td><td class="n">−0.269</td><td class="n">0.8</td><td class="n">−0.34</td><td>+0.00034</td></tr>
+<tr><td class="n">4</td><td class="n">+0.8</td><td class="n">+0.042</td><td class="n">0.8</td><td class="n">+0.05</td><td>−0.00005</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p>Dalla tabella si leggono le due cose che contano.</p>
+<ul>
+<li><b>La scala del gradiente non conta.</b> Gradiente 0.008, 0.8 o 80: se punta sempre dalla stessa parte, $m̂/√v̂ ≈ ±1$ e il peso
+fa un passo di circa lr. Il problema della discesa semplice (pesi con gradienti enormi che saltano, pesi con gradienti minuscoli fermi)
+sparisce. È questo il senso di «Adam modula il learning rate»: <b>lr diventa circa il passo massimo di ogni peso</b>, e ogni peso ha il
+suo passo effettivo.</li>
+<li><b>Il rumore frena.</b> Se il gradiente cambia segno da un mucchio all'altro, in m i segni opposti si cancellano mentre v (che usa
+il quadrato) resta grande. Il rapporto scende a una frazione di 1, e il peso quasi non si muove. Un peso si sposta davvero solo quando
+molti mucchi di fila concordano sulla direzione. Il rumore della pescata singola e del mucchio viene smorzato anche qui.</li>
+</ul>
+<p><b>I nostri lr.</b> 10⁻³ per i critic e per log α, 3·10⁻⁴ per l'actor. I critic corrono un po' più veloci, e l'actor, che impara
+<i>dai</i> critic, li segue con calma: se corresse di più inseguirebbe voti ancora sbagliati. Per log α vuol dire circa 0.001 a passo
+(passo 10).</p>
+<p><b>Tre ottimizzatori, uno per loss.</b> Nel SAC ci sono tre Adam: uno per i pesi dei due critic insieme (con $L_Q$), uno per i
+pesi dell'actor (con $L_π$) e uno per log α (con $L_α$). Ognuno ha i suoi m e v e tocca <b>solo</b> i suoi parametri. È questo che
+permette di dire «in questo passo si muove solo l'actor» anche se il gradiente passa attraverso i critic.</p>
+</div>
+<p class="ponte"><b>Quindi.</b> Ci sono tutti i pezzi per allenare i critic: l'etichetta y, la loss, il gradiente e il passo di Adam. Li
+mettiamo in fila, su un mucchio vero.</p>
+</section>
+
+<!-- ================================================================================ 8 -->
+<section id="flusso-critic">
+<header class="sh"><span class="num">8</span><h2>Un passo dei critic, dall'inizio alla fine</h2>
+<p class="sub">i passi 4–7 montati in fila: per ogni riga una pescata, un'etichetta e un errore; poi una loss e un passo di Adam</p></header>
+<div class="prosa">
+<p>Le 256 righe non si trattano una alla volta in un ciclo: viaggiano insieme, come colonne di tensori, e le operazioni «per ogni riga»
+avvengono tutte in parallelo. Accanto a ogni passo c'è la forma dei tensori.</p>
+</div>
+<div class="tabw"><table class="tab stack">
+<thead><tr><th>passo</th><th>che cosa succede</th><th>forma</th></tr></thead>
+<tbody>
+<tr><td class="n">1</td><td><b>Pesca 256 righe a caso dalla memoria</b>: s, a, r, s′, d.</td><td class="c">s (256, 54) · a (256, 2)<br>r, d (256, 1) · s′ (256, 54)</td></tr>
+<tr><td class="n">2</td><td><b>Pesca a′ in ogni s′</b> dalla nuvola dell'actor di oggi, con la sua log π(a′|s′). Una pescata per riga, senza gradiente.</td><td class="c">a′ (256, 2) · log π (256, 1)</td></tr>
+<tr><td class="n">3</td><td><b>Chiedi il voto alle due copie lente</b> in (s′, a′) e prendi il minimo, riga per riga.</td><td class="c">(256, 1)</td></tr>
+<tr><td class="n">4</td><td><b>Calcola y</b> = r + γ·(1 − d)·[min − α·log π]: 256 etichette, senza gradiente.</td><td class="c">y (256, 1)</td></tr>
+<tr><td class="n">5</td><td><b>Chiedi il voto ai due critic</b> sulle coppie della memoria (s, a): 256 previsioni ciascuno, <i>con</i> il gradiente.</td><td class="c">Q₁, Q₂ (256, 1)</td></tr>
+<tr><td class="n">6</td><td><b>La loss</b>: media sulle 256 righe di (Q₁ − y)², più media di (Q₂ − y)². Ora è un numero solo.</td><td class="c">$L_Q$, uno scalare</td></tr>
+<tr><td class="n">7</td><td><b>zero_grad, backward</b>: il gradiente di quel numero rispetto a ognuno dei pesi di Q₁ e Q₂.</td><td class="c">161 282 gradienti</td></tr>
+<tr><td class="n">8</td><td><b>Un passo di Adam</b> sui pesi di Q₁ e Q₂, e solo su quelli. Copie lente, actor e α non si muovono.</td><td class="c">161 282 pesi spostati</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p><b>Riletto come racconto.</b> Ho una memoria di passi giocati, (s, a, r, s′, d), e ne pesco un mucchio. Per ogni riga immagino la
+mossa dopo, a′, pescandola dalla nuvola dell'actor in s′, e con le copie lente calcolo y, il voto giusto per (s, a). Faccio la media
+degli errori quadratici fra le previsioni dei critic e le y, ne calcolo il gradiente rispetto ai pesi, e con <b>un</b> passo di Adam
+sposto i pesi dei due critic nella direzione che fa scendere la loss.</p>
+<p>Il passo è piccolo: Q non arriva a y in un colpo solo, ci si avvicina un poco. Al passo dopo arriverà un altro mucchio, con altre
+pescate e altre y. È così che, nel tempo, Q converge alla media.</p>
+</div>
+<p class="ponte"><b>Quindi.</b> Ora i critic sanno votare le coppie (s, a). L'actor deve usare quei voti: serve una loss che sposti la
+sua nuvola verso le azioni con il voto alto.</p>
+</section>
+
+<!-- ================================================================================ 9 -->
+<section id="loss-pi">
+<header class="sh"><span class="num">9</span><h2>La loss dell'actor</h2>
+<p class="sub">la nuvola che rende V(s) più grande possibile: azioni con voto alto, senza chiudersi del tutto</p></header>
+<div class="prosa">
+<p>Che cosa vogliamo dall'actor? Che in ogni stato scelga la nuvola che rende V(s) più grande possibile, perché V(s) è proprio
+l'obiettivo del passo 1 partendo da s. L'actor può cambiare solo i suoi pesi, φ. Cambiando φ cambiano μ(s) e σ(s), quindi quali azioni
+escono dalla nuvola e quanto è larga. Si costruisce la loss in quattro righe:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">vogliamo: alzare media_i V(s_i)</span></div><div class="cm">V alto in tutti gli stati che l'agente incontra; il mucchio ne è un campione</div></div>
+<div class="r"><div class="fx"><span class="m">V(s_i) ≈ min(Q_1, Q_2)(s_i, ã_i) − α·log π(ã_i|s_i)</span></div><div class="cm"><b>una pescata</b> $ã_i$ dalla nuvola in $s_i$ (passo 2), e il voto più prudente dei due critic</div></div>
+<div class="r"><div class="fx"><span class="m">alzare V = abbassare −V</span></div><div class="cm">l'ottimizzatore sa solo far <b>scendere</b> una loss: si cambia il segno</div></div>
+<div class="r fin"><div class="fx"><span class="m">L_π = (1/256)·Σ_i [ α·log π(ã_i|s_i) − min(Q_1, Q_2)(s_i, ã_i) ]</span></div><div class="cm">la loss dell'actor: meno la media sul mucchio delle stime di V</div></div>
+</div>
+<div class="anat" role="group" aria-label="Un termine della loss dell'actor">
+<div class="op">[</div>
+<div class="pz entr"><span class="m">α·log π(ã|s)</span><span class="lb">il prezzo della nuvola stretta: alto se ã era scontata</span></div>
+<div class="op">−</div>
+<div class="pz stim"><span class="m">min(Q_1, Q_2)(s, ã)</span><span class="lb">il voto dei critic appena aggiornati, che qui restano fermi</span></div>
+<div class="op">]</div>
+</div>
+<div class="box"><p><b>Quale media? Due medie diverse, e se ne calcola una sola.</b></p>
+<ul>
+<li><b>La media sulle azioni</b>, quella dentro V(s): l'integrale su tutte le azioni della nuvola. <b>Non si calcola</b>: per ogni stato
+$s_i$ si pesca una sola azione $ã_i$.</li>
+<li><b>La media sugli stati</b>, quella fuori, sulle 256 righe del mucchio. <b>Questa si calcola davvero</b>, ed è il
+<code>.mean()</code> del codice. Serve perché l'actor è una rete sola per tutti gli stati: non vogliamo V alto in uno stato, ma in
+tutti.</li>
+</ul>
+<p>Per ogni riga una pescata e un termine, poi la media dei 256 termini: la stessa struttura di $L_Q$.</p></div>
+<div class="prosa">
+<h3>Due forze che tirano in versi opposti</h3>
+<ul>
+<li><b>−min Q</b> spinge la nuvola verso le azioni con il voto più alto, cioè a <b>stringersi</b> sull'azione migliore.</li>
+<li><b>α·log π</b> è grande quando la nuvola è stretta (log π alto), quindi spinge ad <b>allargarsi</b>.</li>
+</ul>
+<p>α decide chi vince. L'entropia non sale «per forza»: sale finché il voto perso costa meno della curiosità guadagnata. Un esempio che
+si risolve a mano lo fa vedere con precisione.</p>
+<h3>Un esempio che si risolve a mano</h3>
+<p>Un'azione sola, una nuvola gaussiana senza tanh (centro μ, larghezza σ), e un critic giocattolo con il voto a forma di collina: il
+massimo è in $a^*$, e k dice quanto è ripida. L'actor sceglie μ e σ per rendere V più grande possibile.</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">Q(a) = −k·(a − a^*)^2</span></div><div class="cm">il critic giocattolo: voto massimo (zero) in a*, che scende ai lati</div></div>
+<div class="r"><div class="fx"><span class="m">media Q(ã) = −k·(μ − a^*)^2 − k·σ^2</span></div><div class="cm">il voto atteso pescando dalla nuvola: perde per il centro sbagliato <b>e</b> per la larghezza</div></div>
+<div class="r"><div class="fx"><span class="m">V(μ, σ) = −k·(μ − a^*)^2 − k·σ^2 + α·½·ln(2π·e·σ^2)</span></div><div class="cm">più il premio di curiosità α·H, con l'entropia della gaussiana (passo 1)</div></div>
+<div class="r"><div class="fx"><span class="m">∂V/∂μ = −2k·(μ − a^*) = 0   ⟹   μ = a^*</span></div><div class="cm">il <b>centro</b> va sul massimo del voto, qualunque sia α</div></div>
+<div class="r fin"><div class="fx"><span class="m">∂V/∂σ = −2k·σ + α/σ = 0   ⟹   σ^2 = α/(2k)</span></div><div class="cm">la <b>larghezza</b> è l'equilibrio fra le due forze</div></div>
+</div>
+<div class="prosa">
+<p>Da $σ^2 = α/(2k)$ si leggono tre cose.</p>
+<ul>
+<li><b>α allarga</b>: con α doppio, σ² raddoppia. Con α = 0 la nuvola si chiude su un punto: l'actor diventa deterministico.</li>
+<li><b>Un voto ripido stringe</b>: se la collina è ripida (k grande), allontanarsi dal massimo costa molto, e la nuvola si stringe. Dove
+il critic dice «un'azione vale l'altra» (k piccolo), resta larga e continua a esplorare.</li>
+<li><b>L'α giusto dipende da k</b>, cioè dalla scala dei voti, quindi dalla scala delle reward. Lo riprendiamo al passo 10.</li>
+</ul>
+<h3>Come arriva il gradiente all'actor: la riparametrizzazione</h3>
+<p>L'actor non può far salire Q: in questo passo i critic sono fermi, perché si muove solo l'ottimizzatore dell'actor. Quello che può
+fare è <i>spostare le sue azioni</i> dove Q è alto. Ma una pescata è un'estrazione a caso, e un'estrazione non ha derivata. Il trucco è
+scrivere la pescata come una formula, con il caso tutto fuori:</p>
+</div>
+<div class="f"><span class="m">ã = tanh( μ(s) + σ(s)·ε )        ε da N(0, 1), estratto prima, che non dipende dai pesi</span></div>
+<div class="prosa">
+<p>Ora ã è una funzione derivabile di μ e σ, e quindi dei pesi φ. Il gradiente scorre da Q, attraverso ã, fino ai pesi dell'actor:</p>
+</div>
+<div class="f"><span class="m">∂(−Q(s, ã))/∂φ = −∂Q/∂ã · ∂ã/∂φ</span>
+<span class="nota">∂Q/∂ã: la pendenza del voto, cioè da che parte sale; la dà il critic. ∂ã/∂φ: come i pesi muovono l'azione</span></div>
+<div class="prosa">
+<p>Il critic, quindi, non dà all'actor solo un voto: gli dà una <b>direzione</b>, «sposta l'azione da questa parte e il voto sale». Dal
+termine α·log π il gradiente arriva invece soprattutto alla larghezza σ.</p>
+<p><b>Critic, non copie lente.</b> Qui si usano $Q_1$ e $Q_2$ appena aggiornati al passo 8: l'actor segue la stima più fresca. Le copie
+lente servono solo a tenere fermo y.</p>
+<h3>E il rumore della pescata singola?</h3>
+<p>Per i critic il rumore si toglie nel tempo, perché la loro uscita converge alla media delle y (passo 5). L'actor invece non impara un
+valore: impara <i>da che parte spostare la nuvola</i>. Conta la direzione del passo, cioè il gradiente.</p>
+<ul>
+<li><b>Una pescata dà un gradiente giusto in media.</b> Grazie alla riparametrizzazione, il gradiente calcolato con una sola $ã_i$ è
+una stima rumorosa ma non distorta del gradiente della V vera di $s_i$. A volte punta un po' storto, ma in media punta dalla parte
+giusta.</li>
+<li><b>Il mucchio e Adam smorzano il rumore.</b> Il passo usa la media dei gradienti di 256 stati, e Adam fa anche la media mobile dei
+gradienti degli ultimi passi (passo 7).</li>
+<li><b>Nel tempo</b> l'actor fa centinaia di migliaia di passi piccoli, e si muove come se avesse calcolato l'integrale, senza averlo
+mai calcolato.</li>
+</ul>
+<h3>Il flusso</h3>
+<ol class="passi">
+<li>Dallo stesso mucchio servono solo gli s: (256, 54).</li>
+<li>L'actor pesca <b>una</b> ã in ogni s, <i>con</i> il gradiente, e dà log π(ã|s): (256, 2) e (256, 1).</li>
+<li>I critic (aggiornati, fermi) votano (s, ã); si prende il minimo.</li>
+<li>Per ogni riga un termine, α·log π − min Q; poi la media dei 256 termini: $L_π$, un numero.</li>
+<li>zero_grad, backward, un passo di Adam sui pesi dell'actor, e solo su quelli. Il gradiente è passato anche nei critic, ma il loro
+ottimizzatore non fa nessun passo.</li>
+</ol>
+</div>
+<div class="box"><p>Nel lavoro originale questa loss è scritta come una distanza (la divergenza KL) fra la nuvola e la distribuzione
+proporzionale a exp(Q/α). Moltiplicata per α, è $L_π$ più una costante che non dipende dall'actor: è la stessa loss.</p></div>
+<p class="ponte"><b>Quindi.</b> Quanto resta larga la nuvola lo decide α, e l'esempio dice che l'α giusto dipende dalla scala dei voti,
+che nessuno conosce prima e che cambia durante il training. α non si può fissare a mano: va regolato da solo.</p>
+</section>
+
+<!-- ================================================================================ 10 -->
+<section id="loss-alpha">
+<header class="sh"><span class="num">10</span><h2>La temperatura</h2>
+<p class="sub">un termostato che tiene l'entropia vicino a −2</p></header>
+<div class="prosa">
+<p>Invece di dire quanto vale α, è più facile dire <b>quanta entropia vogliamo</b>: $~H = −2$, cioè meno il numero delle azioni (la
+regola standard del SAC). Per ognuna delle 2 azioni è una gaussiana di larghezza σ ≈ 0.09, stretta su un intervallo largo 2 ma non un
+punto. Nell'esempio del passo 9 servirebbe allora $α = 2k·0.09^2 ≈ 0.016·k$, ma k non lo conosce nessuno. Serve una regola che trovi
+α guardando solo l'entropia. La costruiamo in cinque mosse.</p>
+<h3>1. Che cosa muove questa loss: α, non l'entropia</h3>
+<p>L'entropia della nuvola dipende dai pesi dell'actor. α è un numero solo, una manopola: non cambia la nuvola direttamente. La cambia
+<i>dopo</i>, attraverso $L_π$: con α più grande la curiosità vale di più, e ai passi successivi l'actor allarga la nuvola (σ² = α/2k).
+La loss di α deve dire soltanto come girare la manopola.</p>
+<h3>2. Perché non un errore quadratico</h3>
+<p>Viene spontaneo: c'è un valore voluto, $~H$, e uno misurato, $Ĥ$ (l'entropia stimata), quindi minimizziamo $(Ĥ − ~H)^2$. Ma
+minimizzarlo rispetto a che cosa?</p>
+<ul>
+<li><b>Rispetto a log α:</b> Ĥ si calcola con il log π dell'actor, e lì dentro α non c'è. Il gradiente di $(Ĥ − ~H)^2$ rispetto a
+log α è <b>zero</b>, e la manopola non si muoverebbe mai.</li>
+<li><b>Rispetto ai pesi dell'actor:</b> lì qualcosa si muoverebbe, ma sarebbe un'altra cosa. L'actor verrebbe spinto direttamente a
+entropia −2 anche dove la Q chiede di stringere o di allargare. Non sarebbe più un compromesso pesato fra voto e curiosità, ma un
+vincolo forzato.</li>
+<li><b>Un errore quadratico su α stesso?</b> Servirebbe un'etichetta, «l'α giusto», e nessuno la conosce: è proprio quello che
+cerchiamo.</li>
+</ul>
+<p>Il nodo è questo: l'errore si misura su una grandezza (l'entropia), ma si può muovere solo un'altra grandezza (α), che agisce sulla
+prima con ritardo, attraverso l'actor. Non è un problema di regressione: è un problema di <b>controllo</b>, come un termostato che
+misura la temperatura della stanza ma può girare solo la manopola della caldaia.</p>
+<h3>3. La regola che vogliamo: un controllo integrale</h3>
+<p>Misura l'errore, e accumulalo:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">errore = ~H − Ĥ</span></div><div class="cm">positivo se la nuvola è troppo stretta</div></div>
+<div class="r fin"><div class="fx"><span class="m">log α ← log α + lr·(~H − Ĥ)</span></div><div class="cm">a ogni aggiornamento: log α è la somma di tutti gli errori passati</div></div>
+</div>
+<div class="prosa">
+<p>Finché l'entropia è sotto l'obiettivo log α continua a salire, finché è sopra continua a scendere, e si ferma solo quando l'errore è
+zero. È il <b>termine integrale</b> di un PID. Un termine solo proporzionale, α = costante·errore, non basterebbe: all'equilibrio
+l'errore è zero ma serve comunque un α diverso da zero per tenere la nuvola larga, e solo un integratore «ricorda» quel valore.</p>
+<h3>4. Dalla regola alla loss</h3>
+<p>Il codice sa fare una cosa sola: discesa del gradiente, $log α ← log α − lr·∂L/∂log α$. Per ottenere la regola della mossa 3 serve
+una funzione L di log α la cui derivata sia $Ĥ − ~H$, perché con il meno della discesa diventa $+lr·(~H − Ĥ)$. La funzione più semplice
+con derivata costante è una retta. Si integra, poi si sostituisce Ĥ:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">∂L/∂log α = Ĥ − ~H</span></div><div class="cm"><b>voglio</b> questa pendenza</div></div>
+<div class="r"><div class="fx"><span class="m">L = log α·(Ĥ − ~H)</span></div><div class="cm"><b>integro</b> in log α: una retta, con Ĥ e H̄ costanti</div></div>
+<div class="r"><div class="fx"><span class="m">= log α·( −media log π(ã|s) − ~H )</span></div><div class="cm"><b>sostituisco</b> Ĥ = −media log π(ã|s), la stima dell'entropia</div></div>
+<div class="r"><div class="fx"><span class="m">= −log α·( media log π(ã|s) + ~H )</span></div><div class="cm">raccolgo il meno</div></div>
+<div class="r fin"><div class="fx"><span class="m">L_α = −media[ log α·( log π(ã|s) + ~H ) ]</span></div><div class="cm"><b>la loss del SAC.</b> log α e H̄ sono uguali per tutte le righe, quindi entrano nella media</div></div>
+</div>
+<div class="prosa">
+<p>Ecco da dove viene la forma. Non è un errore da rendere piccolo: è una retta costruita apposta perché la sua pendenza sia l'errore di
+entropia. Il suo valore non vuol dire niente (può essere negativo, e nessuno lo guarda), conta solo la pendenza.</p>
+</div>
+<div class="anat" role="group" aria-label="Un termine della loss della temperatura">
+<div class="op">−</div>
+<div class="pz"><span class="m">log α</span><span class="lb">la manopola: l'unica cosa che questa loss muove</span></div>
+<div class="op">· (</div>
+<div class="pz entr"><span class="m">log π(ã|s)</span><span class="lb">dalla pescata del passo 9, staccata dal gradiente</span></div>
+<div class="op">+</div>
+<div class="pz"><span class="m">~H</span><span class="lb">l'obiettivo: −2</span></div>
+<div class="op">)</div>
+</div>
+<div class="prosa">
+<h3>5. La media di che cosa</h3>
+<p>Delle 256 righe del mucchio, come nelle altre loss. Per ogni stato $s_i$ c'è la $ã_i$ già pescata per la loss dell'actor, con la sua
+$log π(ã_i|s_i)$. La media di questi 256 numeri, cambiata di segno, è Ĥ: l'entropia stimata, in media sugli stati del mucchio. È giusto
+così, perché α è uno solo per tutti gli stati: regola l'entropia media, non quella di uno stato preciso.</p>
+</div>
+<div class="tabw"><table class="tab stack">
+<thead><tr><th>situazione</th><th>errore H̄ − Ĥ</th><th>log α</th><th>effetto sull'actor, ai passi dopo</th></tr></thead>
+<tbody>
+<tr><td>nuvola troppo larga, Ĥ &gt; −2</td><td>negativo</td><td>scende</td><td>la curiosità vale meno: la nuvola si può stringere</td></tr>
+<tr><td>nuvola troppo stretta, Ĥ &lt; −2</td><td>positivo</td><td>sale</td><td>la curiosità vale di più: la nuvola si riallarga</td></tr>
+<tr><td>Ĥ = −2</td><td>zero</td><td>fermo</td><td>equilibrio</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p><b>Un esempio.</b> All'inizio α = 1 (log α = 0) e la nuvola è larga: σ ≈ 1 per azione, e con la tanh Ĥ ≈ +1.3. L'errore è
+−2 − 1.3 = −3.3, quindi log α scende. Adam normalizza il passo (passo 7): log α si sposta di circa lr = 0.001 ad aggiornamento, e conta
+soprattutto il segno dell'errore, non la sua grandezza. In 300 aggiornamenti log α scende di circa 0.3, e α passa da 1 a
+$exp(−0.3) ≈ 0.74$.</p>
+<p><b>Tre dettagli.</b></p>
+<ul>
+<li><b>log π è staccato dal gradiente.</b> Senza il distacco, il gradiente di $L_α$ arriverebbe anche all'actor, attraverso log π, e lo
+spingerebbe a cambiare la nuvola per abbassare questa retta: non è il suo compito. L'actor sente α solo attraverso $L_π$.</li>
+<li><b>Si impara log α, non α.</b> $α = exp(log α)$ resta sempre positivo, e i passi diventano moltiplicativi: α può passare da 1 a
+0.01 senza mai attraversare lo zero. È lo stesso trucco di log σ nell'actor.</li>
+<li><b>Nel lavoro originale</b> questa loss nasce da un problema con vincolo: massimizza le reward, con entropia media almeno H̄. α è il
+moltiplicatore di Lagrange del vincolo, e la regola della mossa 3 è il modo standard di aggiornarlo.</li>
+</ul>
+</div>
+<p class="ponte"><b>Quindi.</b> Critic, actor e temperatura hanno la loro loss. Resta un conto aperto dal passo 4: y usa le copie lente
+$~Q_1$, $~Q_2$, e bisogna dire come si muovono.</p>
+</section>
+
+<!-- ================================================================================ 11 -->
+<section id="target">
+<header class="sh"><span class="num">11</span><h2>I target: le copie lente dei critic</h2>
+<p class="sub">una media mobile dei pesi, senza gradiente e senza ottimizzatore</p></header>
+<div class="prosa">
+<p>Il problema, dal passo 4: se y si calcolasse con gli stessi critic che stiamo allenando, ogni passo di Adam sposterebbe insieme la
+previsione e il bersaglio, e il critic rincorrerebbe la propria ombra. Le stime gonfiate si rinforzerebbero da sole, fino a divergere.
+Serve una copia dei critic che segua i loro pesi, ma <b>in ritardo</b>. Si ottiene così, dopo ogni aggiornamento, peso per peso:</p>
+</div>
+<div class="f"><span class="m">~θ ← (1 − ρ)·~θ + ρ·θ        ρ = 0.005</span>
+<span class="nota">θ: un peso di un critic. θ̄: lo stesso peso nella sua copia lenta. Q₁ → Q̄₁, Q₂ → Q̄₂</span></div>
+<div class="prosa">
+<p>A ogni aggiornamento il peso della copia fa lo 0.5 % della strada che lo separa dal peso del critic. Se il critic restasse fermo, la
+copia lo raggiungerebbe così:</p>
+</div>
+<div class="tabw"><table class="tab">
+<thead><tr><th>aggiornamenti n</th><th class="n">1</th><th class="n">10</th><th class="n">100</th><th class="n">200</th><th class="n">460</th><th class="n">1000</th></tr></thead>
+<tbody>
+<tr><td>strada fatta: $1 − 0.995^n$</td><td class="n">0.5 %</td><td class="n">4.9 %</td><td class="n">39 %</td><td class="n">63 %</td><td class="n">90 %</td><td class="n">99.3 %</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p>È una <b>media mobile esponenziale</b> dei pesi del critic, con memoria di circa $1/ρ = 200$ aggiornamenti: la stessa forma della m
+di Adam, applicata ai pesi invece che ai gradienti. Ogni passo di Adam sposta i critic di poco, e la copia ne assorbe solo un
+duecentesimo. Così, quando il critic si muove, il suo bersaglio non salta dietro di lui nello stesso istante.</p>
+<ul>
+<li><b>Con ρ = 1</b> la copia sarebbe il critic stesso: y si sposterebbe insieme alla rete che lo insegue, e il training diventa
+instabile.</li>
+<li><b>Con ρ = 0</b> la copia non si muoverebbe mai: y resterebbe quello dei critic iniziali, casuali, e i critic imparerebbero a
+copiare dei voti senza senso.</li>
+<li><b>Perché a poco a poco, e non una copia secca ogni tanto.</b> Altri algoritmi (il DQN) copiano i pesi tutti insieme ogni N passi:
+fra una copia e l'altra il bersaglio è fermo, poi salta. Il soft update fa lo stesso lavoro senza salti.</li>
+<li><b>Niente gradiente, niente ottimizzatore.</b> Non c'è una loss: è una media fatta a mano sui pesi, dentro un blocco senza
+gradiente.</li>
+<li><b>L'actor non ha una copia lenta.</b> Nella y l'actor serve solo a pescare a′, e un actor che cambia un po' fra un passo e l'altro
+non crea la rincorsa: la rincorsa nasce solo quando il bersaglio è calcolato dalla stessa rete che lo insegue.</li>
+</ul>
+</div>
+<p class="ponte"><b>Quindi.</b> Tutti i pezzi ci sono. Si montano in un aggiornamento, e l'aggiornamento nel ciclo di training.</p>
+</section>
+
+<!-- ================================================================================ 12 -->
+<section id="update">
+<header class="sh"><span class="num">12</span><h2>Tutto insieme: un aggiornamento e il training</h2>
+<p class="sub">chi legge che cosa, chi si muove e chi resta fermo</p></header>
+<div class="prosa">
+<h3>Un aggiornamento</h3>
+<p>Un aggiornamento usa lo stesso mucchio per tutto, e muove i pezzi in quest'ordine:</p>
+</div>
+<div class="tabw"><table class="tab stack">
+<thead><tr><th>passo</th><th>legge</th><th>calcola</th><th>sposta</th><th>resta fermo</th></tr></thead>
+<tbody>
+<tr><td><b>1. il mucchio</b></td><td>la memoria</td><td>256 righe (s, a, r, s′, d) pescate a caso</td><td>niente</td><td>tutto</td></tr>
+<tr><td><b>2. i critic</b> (passi 4–8)</td><td>il mucchio; l'actor (a′ in s′); le copie lente; α</td><td>y senza gradiente, poi $L_Q$</td><td>i pesi di $Q_1$ e $Q_2$, con il primo Adam</td><td>actor, copie lente, log α</td></tr>
+<tr><td><b>3. l'actor</b> (passo 9)</td><td>gli s del mucchio; l'actor (ã in s); $Q_1$, $Q_2$ appena aggiornati; α</td><td>$L_π$</td><td>i pesi dell'actor, con il secondo Adam</td><td>critic, copie lente, log α</td></tr>
+<tr><td><b>4. la temperatura</b> (passo 10)</td><td>log π(ã|s) del passo 3, staccato</td><td>$L_α$</td><td>log α, con il terzo Adam</td><td>actor, critic, copie lente</td></tr>
+<tr><td><b>5. le copie lente</b> (passo 11)</td><td>i pesi di $Q_1$ e $Q_2$</td><td>la media mobile</td><td>i pesi di $~Q_1$ e $~Q_2$, senza ottimizzatore</td><td>il resto</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p><b>Perché quest'ordine.</b> Prima i critic, poi l'actor: così l'actor impara dai voti appena corretti. La temperatura dopo l'actor,
+perché usa la stessa pescata ã e la stessa log π. Le copie lente per ultime, perché devono assorbire il passo appena fatto dai critic.</p>
+<p>In tutto ci sono <b>cinque reti</b> (actor, $Q_1$, $Q_2$, $~Q_1$, $~Q_2$), <b>un numero</b> (log α) e <b>tre ottimizzatori</b>, uno
+per loss. Le copie lente sono le sole senza ottimizzatore.</p>
+<h3>Il ciclo di training</h3>
+<p>Il training dura 300 000 passi di ambiente, cioè 3 000 secondi simulati. A ogni passo:</p>
+<ol class="passi">
+<li><b>Gioca</b>: per i primi 10 000 passi l'azione è a caso, per riempire la memoria di esperienze varie prima di imparare; dopo,
+l'actor pesca dalla sua nuvola. <i>Questa</i> è l'azione a che va nell'ambiente.</li>
+<li><b>Fai il passo</b> nell'ambiente: 10 ms di simulazione, che restituiscono r e s′.</li>
+<li><b>Scrivi la riga</b> (s, a, r, s′, d) nella memoria.</li>
+<li><b>Impara</b>: dopo i primi 10 000 passi, un aggiornamento come sopra.</li>
+</ol>
+<p>Un passo giocato, un aggiornamento: in tutto circa 290 000 aggiornamenti, ognuno con 256 righe. Ogni riga della memoria viene
+ripescata in media circa 250 volte (le prime di più, le ultime di meno), e ogni volta con una a′ nuova. È qui che le stime a una pescata
+diventano una media.</p>
+<p><b>Perché le righe vecchie servono ancora.</b> Le righe giocate da un actor di 100 000 passi fa sono ancora buone: a, r e s′ sono
+fatti veri dell'ambiente, e la parte che dipende dall'actor, cioè a′ e log π, si ripesca sempre dall'actor di oggi. Per questo il SAC è
+<i>off-policy</i>: impara da azioni scelte da altri.</p>
+</div>
+</section>
+
+<!-- ================================================================================ riassunto -->
+<section id="riassunto">
+<header class="sh"><h2>Il riassunto</h2>
+<p class="sub">le cinque equazioni dell'aggiornamento, che cosa fanno, e il metodo di <code>sac.py</code> in cui finisce ognuna</p></header>
+<div class="carte">
+<div class="carta"><div class="f"><span class="m">y = r + γ·(1 − d)·[ min(~Q_1, ~Q_2)(s', a') − α·log π(a'|s') ]</span></div>
+<p>Il bersaglio dei critic: Bellman, cioè la reward vera più la stima di V(s′) con una pescata a′ e le copie lente. Senza gradiente.</p>
+<p class="dove">passi 3–4 · <code>aggiorna_critic</code></p></div>
+<div class="carta"><div class="f"><span class="m">L_Q = media (Q_1(s, a) − y)^2 + media (Q_2(s, a) − y)^2</span></div>
+<p>La loss dei due critic: una regressione verso y, che porta il voto verso la media dei bersagli.</p>
+<p class="dove">passi 5–8 · <code>aggiorna_critic</code></p></div>
+<div class="carta"><div class="f"><span class="m">L_π = media[ α·log π(ã|s) − min(Q_1, Q_2)(s, ã) ]</span></div>
+<p>La loss dell'actor: meno V(s) stimato con una pescata ã. Voto alto e nuvola larga, con il cambio deciso da α.</p>
+<p class="dove">passo 9 · <code>aggiorna_actor_e_alpha</code></p></div>
+<div class="carta"><div class="f"><span class="m">L_α = −media[ log α·(log π(ã|s) + ~H) ],   ~H = −2</span></div>
+<p>Il termostato: una retta in log α la cui pendenza è l'errore di entropia, che dà un controllo integrale.</p>
+<p class="dove">passo 10 · <code>aggiorna_actor_e_alpha</code></p></div>
+<div class="carta"><div class="f"><span class="m">~θ ← (1 − ρ)·~θ + ρ·θ,   ρ = 0.005</span></div>
+<p>Le copie lente: una media mobile dei pesi dei critic, con memoria di circa 200 aggiornamenti.</p>
+<p class="dove">passo 11 · <code>aggiorna_target</code></p></div>
+</div>
+<div class="prosa"><p>In queste formule «media» è sempre la media sulle 256 righe del mucchio. La media sulle azioni non compare mai: al suo
+posto c'è una pescata per riga, a′ nella y e ã nelle loss dell'actor e di α. Ogni loss ha il suo Adam, e ogni Adam muove solo i suoi
+parametri.</p></div>
+</section>
+
+<!-- ================================================================================ ripasso -->
+<section id="ripasso">
+<header class="sh"><h2>Per ripassare</h2>
+<p class="sub">rispondi prima di aprire la risposta</p></header>
+<div class="prosa">
+<ol class="ripasso">
+<li>Nel SAC l'entropia si aggiunge una volta sola, alla fine del return? <details><summary>risposta</summary><div>No: a ogni passo,
+$r_k + α·H(s_k)$, e tutto il pacchetto è scontato di $γ^k$.</div></details></li>
+<li>Perché c'è il meno davanti a log π nella definizione di entropia? <details><summary>risposta</summary><div>−log π è la sorpresa,
+grande per azioni rare. Il meno fa premiare le nuvole larghe.</div></details></li>
+<li>Perché l'entropia può essere negativa, e H̄ = −2 ha senso? <details><summary>risposta</summary><div>π è una densità: l'altezza
+della curva non è una probabilità e può superare 1, quindi log π può essere positivo. Una gaussiana con σ = 0.1 ha entropia −0.88.</div></details></li>
+<li>Quali sono le tre azioni a, a′, ã, e quale si gioca? <details><summary>risposta</summary><div>a: dalla memoria, giocata davvero
+in s. a′: pescata adesso in s′, senza gradiente, per la y. ã: pescata adesso in s, con il gradiente, per le loss di actor e α. Solo a è
+stata giocata.</div></details></li>
+<li>Differenza fra Q(s, a) e V(s)? E il vantaggio? <details><summary>risposta</summary><div>Q: la prima azione la scegli tu. V: la
+prima azione la pesca l'actor, ed è la media di Q − α·log π sulla nuvola. Il vantaggio è Q − V e nel SAC non compare.</div></details></li>
+<li>V(s) è un integrale sulle azioni: quante azioni si pescano per stato, e chi fa la media? <details><summary>risposta</summary><div>Una
+sola: Q(s, ã) − α·log π(ã|s) è una stima rumorosa ma giusta in media. La media la fa l'addestramento: sul mucchio (256 stati diversi)
+e nel tempo (il critic, con l'errore quadratico, converge alla media dei bersagli).</div></details></li>
+<li>Come si ricava Bellman dalla definizione di Q? <details><summary>risposta</summary><div>Si separa la reward del primo passo e si
+raccoglie un γ: quello che resta è la stessa somma che riparte da s′ con l'actor, cioè V(s′). Q(s, a) = r + γ·(1 − d)·V(s′).</div></details></li>
+<li>y è il vantaggio, il return o il bersaglio di Q? <details><summary>risposta</summary><div>Il bersaglio di Q: il lato destro di
+Bellman, un passo vero (r) più il valore stimato di s′. Il return è la somma vera fino alla fine; il vantaggio è Q − V.</div></details></li>
+<li>Perché nella y l'azione a′ si pesca adesso, e non si prende dalla memoria? <details><summary>risposta</summary><div>Q deve dire
+quanto vale continuare con l'actor di oggi; l'azione dopo s′ l'avrebbe scelta un actor vecchio, e comunque la riga non la contiene.</div></details></li>
+<li>Perché il minimo di due critic? <details><summary>risposta</summary><div>L'actor cerca i voti alti, quindi finisce dove il critic
+sbaglia per eccesso; l'eccesso entra in y e si accumula. Due critic sbagliano in modo diverso, e il minimo taglia l'eccesso.</div></details></li>
+<li>Con d = 1 quanto vale y? E nel nostro ambiente quanto vale d? <details><summary>risposta</summary><div>y = r, perché dopo non c'è
+futuro. Da noi d = 0 sempre: la fine per tempo è un troncamento.</div></details></li>
+<li>α cresce, e in s′ la nuvola è strettissima: y sale o scende? <details><summary>risposta</summary><div>Scende: log π(a′|s′) è
+grande e positivo, quindi −α·log π è più negativo, e lo è di più se α è più grande.</div></details></li>
+<li>Perché con l'errore quadratico il critic va verso la media delle y? <details><summary>risposta</summary><div>La derivata di
+$media (q − y_k)^2$ rispetto a q è $2·(q − media y_k)$: è zero proprio quando q è la media dei bersagli.</div></details></li>
+<li>Critic Q = w·x con x = 2, w = 5, y = 10.2: quanto vale il gradiente, e w sale o scende? <details><summary>risposta</summary><div>∂L/∂w
+= 2·(10 − 10.2)·2 = −0.8. Gradiente negativo: w sale, e Q sale verso y.</div></details></li>
+<li>Che cosa calcola backward, e perché parte dalla fine? <details><summary>risposta</summary><div>La derivata della loss rispetto a
+ogni peso. Parte dalla fine perché il segnale d'errore ∂L/∂Q serve a tutti, e ogni strato riusa il calcolo dello strato dopo
+(regola della catena).</div></details></li>
+<li>Il passo di Adam si fa per ogni riga del mucchio? <details><summary>risposta</summary><div>No: uno per mucchio. Le 256 righe
+entrano tutte nella loss (una media), il gradiente della media è la media dei gradienti, e i pesi si spostano una volta.</div></details></li>
+<li>Un peso ha sempre gradiente −80, un altro sempre −0.008: con Adam chi fa il passo più lungo? <details><summary>risposta</summary><div>Nessuno:
+m̂/√v̂ vale −1 per tutti e due, e tutti e due si spostano di circa lr. Adam guarda la costanza del gradiente, non la sua scala.</div></details></li>
+<li>E se il gradiente cambia segno a ogni mucchio? <details><summary>risposta</summary><div>In m i segni si cancellano, v resta
+grande: il rapporto scende a una frazione di 1 e il peso quasi non si muove. Il rumore frena.</div></details></li>
+<li>Perché zero_grad prima di backward? <details><summary>risposta</summary><div>PyTorch somma i gradienti nuovi a quelli vecchi:
+senza azzerarli, il passo userebbe anche i gradienti del passo prima.</div></details></li>
+<li>Nella loss dell'actor, su che cosa si fa la media? <details><summary>risposta</summary><div>Sugli stati: le 256 righe del
+mucchio, un termine per riga. La media sulle azioni (l'integrale dentro V) non si fa: per ogni stato si pesca una sola ã, e il
+gradiente che ne esce è giusto in media.</div></details></li>
+<li>Nell'esempio della collina Q = −k·(a − a*)², quanto viene larga la nuvola? E se α = 0? <details><summary>risposta</summary><div>σ²
+= α/(2k): più larga con α grande, più stretta con una collina ripida. Con α = 0, σ = 0: l'actor diventa deterministico.</div></details></li>
+<li>$L_π$ fa salire Q? <details><summary>risposta</summary><div>No: i critic sono fermi. L'actor sposta le sue azioni dove Q è alto; il
+gradiente passa attraverso ã grazie alla riparametrizzazione, e ∂Q/∂ã gli dice da che parte.</div></details></li>
+<li>Perché $L_π$ usa $Q_1$ e $Q_2$, e la y usa le copie lente? <details><summary>risposta</summary><div>Le copie lente servono solo a tenere
+fermo il bersaglio dei critic. L'actor deve seguire la stima più fresca.</div></details></li>
+<li>Perché la loss di α non è un errore quadratico (Ĥ − H̄)²? <details><summary>risposta</summary><div>Perché Ĥ non contiene α: il
+gradiente rispetto a log α sarebbe zero. α è una manopola che agisce sull'entropia con ritardo, attraverso l'actor; la regola giusta è
+un controllo integrale, log α ← log α + lr·(H̄ − Ĥ), e $L_α$ è la retta la cui pendenza dà proprio quella regola.</div></details></li>
+<li>All'inizio la nuvola è larga: α sale o scende? <details><summary>risposta</summary><div>Scende: l'entropia stimata (circa +1.3) è
+sopra l'obiettivo −2, quindi Ĥ − H̄ &gt; 0 e log α diminuisce.</div></details></li>
+<li>Perché in $L_α$ log π è staccato dal gradiente? <details><summary>risposta</summary><div>Quella loss deve muovere solo α. Col
+gradiente, cambierebbe anche l'actor per far tornare i conti.</div></details></li>
+<li>Dopo 200 aggiornamenti, quanta strada ha fatto una copia lenta verso un critic fermo? <details><summary>risposta</summary><div>1 −
+0.995²⁰⁰ ≈ 63 %. La memoria della media mobile è circa 1/ρ = 200 aggiornamenti.</div></details></li>
+<li>Cosa succede con ρ = 1? E con ρ = 0? <details><summary>risposta</summary><div>ρ = 1: la copia è il critic stesso, y si sposta
+insieme alla rete che lo insegue e il training diventa instabile. ρ = 0: le copie non si muovono mai e y resta quello dei critic
+iniziali.</div></details></li>
+<li>Quante reti, quanti ottimizzatori? <details><summary>risposta</summary><div>Cinque reti (actor, Q₁, Q₂, Q̄₁, Q̄₂), più il numero
+log α. Tre Adam: critic, actor, log α. Le copie lente non hanno ottimizzatore.</div></details></li>
+<li>Perché i primi 10 000 passi si gioca a caso? <details><summary>risposta</summary><div>Per riempire la memoria di esperienze varie
+prima di imparare: i primi mucchi non sono fatti tutti di azioni di un actor appena nato.</div></details></li>
+</ol>
+</div>
+<p class="fine">Il codice di tutto questo si scrive, un metodo per volta, nella guida «Costruiamo il SAC», livelli 8–14.</p>
+</section>
+
+</main>
+</div>
+</body>
+</html>

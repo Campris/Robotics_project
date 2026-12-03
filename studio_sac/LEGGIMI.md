@@ -9,6 +9,7 @@ La guida di prima, `guida.html`, resta per i livelli 16–17 (i due training e l
 |---|---|
 | la guida lineare (livelli 3–15) | `studio_sac/costruiamo_il_sac.html` |
 | la guida di prima (livelli 0–2, 16–17, R1–R3) | `studio_sac/guida.html` |
+| la teoria: equazioni, gradiente e Adam, il flusso di un aggiornamento | `studio_sac/teoria_sac.html` |
 | la verifica di un livello (dalla cartella del progetto) | `./studio_sac/verifica N` (N da 1 a 17) |
 | la soluzione completa: guardala solo da bloccato, con `diff` | `studio_sac/soluzione/` |
 | gli scheletri originali dei quattro file nuovi | `studio_sac/scheletri/` |

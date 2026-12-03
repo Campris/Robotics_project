@@ -31,18 +31,252 @@ sbaglia per eccesso. Il minimo di due stime indipendenti è più prudente.</li>
 <li><b>Critic «target», lenti.</b> Il voto giusto che il critic insegue si calcola con copie lente dei critic. Se lo calcolassi con la
 rete che stai allenando, il bersaglio si sposterebbe a ogni passo insieme a lei.</li>
 </ol>
-<h3>Le equazioni, e il metodo in cui finisce ognuna</h3>
-<p>Notazione: s è l'osservazione (nel codice <code>o</code>), a l'azione, r la reward, s' l'osservazione dopo (<code>o2</code>), d =
-1 se l'episodio è <i>terminato</i> (non troncato). Tutte le medie sono su un mucchio di 256 righe pescate dalla memoria.</p>
+<h3>Le equazioni, costruite una alla volta</h3>
+<p>Le idee sopra diventano cinque equazioni. Qui le costruiamo in ordine, ognuna dalla precedente: prima che cosa vuole il SAC, poi
+come si misura il valore, poi le tre loss che lo inseguono.</p>
+<p><b>Notazione.</b> s è l'osservazione (nel codice <code>o</code>), a l'azione, r la reward, s' l'osservazione dopo
+(<code>o2</code>), d = 1 se l'episodio è <i>terminato</i> (non troncato). π(a|s) è la nuvola dell'actor in s. Q1 e Q2 sono i due
+critic, Q1_t e Q2_t le loro copie lente (i target). Quando scrivo «media» senza dire altro è la media su un mucchio di 256 righe pescate
+dalla memoria.</p>
+
+<h3>Passo 1. Che cosa vuole il SAC</h3>
+<p>Un algoritmo di RL normale vuole la somma delle reward future, scontate di γ a ogni passo. Il SAC aggiunge a ogni passo un premio
+per la curiosità: α volte l'entropia della nuvola in cui si trova l'actor.</p>
+<div class="eq">obiettivo = media [ r_0 + α·H(s_0)  +  γ·( r_1 + α·H(s_1) )  +  γ²·( r_2 + α·H(s_2) )  + … ]</div>
+<p><b>γ = 0.99</b> dice quanto lontano guarda l'agente: un premio fra k passi vale γ^k. Lo sconto pesa davvero dopo circa
+1/(1 − γ) = 100 passi, e un passo è di 10 ms: il critic guarda avanti più o meno un secondo.</p>
+<p><b>L'entropia</b> misura quanto è larga la nuvola:</p>
+<div class="eq">H(s) = − media sulle a pescate da π(·|s) di [ log π(a|s) ]</div>
+<p>Leggila così. log π(a|s) dice quanto era probabile l'azione pescata; −log π(a|s) è la <i>sorpresa</i>: grande per un'azione rara,
+piccola per un'azione scontata. L'entropia è la sorpresa media. Se la nuvola è larga, ogni pescata è un po' rara e l'entropia è
+alta; se è stretta, l'actor pesca sempre la stessa cosa e l'entropia è bassa. <b>Il meno è nella definizione</b>: è lui che fa
+premiare le nuvole larghe.</p>
+<div class="box"><b>Densità, non probabilità.</b> Con azioni continue π(a|s) è una densità, e una densità può superare 1. Allora
+log π può essere positivo, la sorpresa negativa, e anche l'entropia può scendere sotto zero. Esempio con una gaussiana, guardando il
+centro della nuvola:
+<div class="tabw"><table class="tab">
+<tr><th>larghezza σ</th><th>π al centro</th><th>log π</th><th>sorpresa −log π</th><th>entropia ½·ln(2πe·σ²)</th></tr>
+<tr><td class="num">1 (larga)</td><td class="num">0.40</td><td class="num">−0.92</td><td class="num">+0.92</td><td class="num">+1.42</td></tr>
+<tr><td class="num">0.1 (stretta)</td><td class="num">3.99</td><td class="num">+1.38</td><td class="num">−1.38</td><td class="num">−0.88</td></tr>
+</table></div>
+Per questo l'obiettivo di entropia del passo 7, H̄ = −2, è negativo, e ha senso. (La tanh cambia un po' la densità: la correzione è al
+livello 10.)</div>
+
+<h3>Passo 2. Due misure di valore: Q e V</h3>
+<p>Per scegliere bene serve sapere quanto vale ciò che si fa. Il SAC usa due misure, tutte e due nel senso del passo 1 (reward più
+premi di entropia futuri):</p>
+<ul>
+<li><b>Q(s, a)</b>: quanto vale fare <i>proprio a</i> in s, e da lì in poi seguire l'actor. È il voto di una coppia, ed è quello che
+impara il critic.</li>
+<li><b>V(s)</b>: quanto vale trovarsi in s e seguire l'actor da subito, anche per la prima azione.</li>
+</ul>
+<p>Il legame fra le due: se la prima azione la pesca l'actor, V è la media di Q su quella pescata, più il premio di entropia di
+quella prima scelta.</p>
+<div class="eq">V(s) = media sulle a pescate da π(·|s) di [ Q(s, a) − α·log π(a|s) ]</div>
+<p>Perché il termine −α·log π sta in V e non in Q? In Q(s, a) la prima azione la decidi tu: non è stata pescata, non c'è sorpresa da
+premiare. In V la prima azione esce dalla nuvola, e la sua sorpresa conta. I premi di entropia dei passi <i>dopo</i> invece stanno
+in tutte e due.</p>
+<p><b>Dalla definizione al codice: una pescata sola.</b> La formula di V è una <i>definizione</i>: la media su tutte le azioni della
+nuvola, pesata da quanto ognuna è probabile. Con azioni finite sarebbe una somma, Σ_a π(a|s)·[ Q(s, a) − α·log π(a|s) ], perché le
+probabilità sommano a 1, e si potrebbe fare esatta. Con azioni continue π(a|s) è una densità (l'area sotto la curva fa 1) e la media
+diventa un integrale, ∫ π(a|s)·[ Q(s, a) − α·log π(a|s) ] da. Quell'integrale non si può calcolare: le azioni sono infinite, e Q è
+una rete, non una formula. Nel codice si fa così:</p>
+<ol>
+<li>l'actor dà la nuvola in s: il centro e la larghezza della gaussiana (poi c'è la tanh, al livello 10);</li>
+<li>si pesca <b>una</b> azione ã da quella nuvola;</li>
+<li>si calcola Q(s, ã) − α·log π(ã|s).</li>
+</ol>
+<div class="eq">definizione:  V(s) = media su tutte le a della nuvola di [ Q(s, a) − α·log π(a|s) ]
+nel codice:   V(s) ≈ Q(s, ã) − α·log π(ã|s)        una sola ã pescata dalla nuvola</div>
+<p>Quel numero <b>non è</b> V(s): è una <b>stima</b> di V(s). È rumorosa, a volte sopra e a volte sotto, ma giusta in media: se la
+ripetessi tante volte, la media delle stime sarebbe proprio l'integrale. Non serve moltiplicare per π(ã|s): le azioni probabili
+escono più spesso da sole, il peso è già dentro la pescata.</p>
+<div class="box att"><b>ã non si gioca.</b> Questa azione non va nell'ambiente: serve solo per fare una domanda al critic, «quanto
+varrebbe fare ã in s?». L'azione giocata davvero è un'altra pescata, quella di <code>act</code> nel ciclo di training, che finisce
+in memoria con la sua r e il suo s'.</div>
+<p><b>E la media, chi la fa?</b> Nessuno la scrive, e nessuno salva le stime per mediarle alla fine. La fa l'addestramento, in due
+modi:</p>
+<ul>
+<li><b>Sul mucchio.</b> La «media» che vedrai nelle loss è sulle 256 righe del mucchio: 256 stati <i>diversi</i>, una pescata
+ciascuno. Media gli errori di stati diversi, non le azioni di uno stato.</li>
+<li><b>Nel tempo.</b> Quando lo stesso stato, o uno simile, torna in un altro mucchio, si pesca un'altra azione e arriva un'altra
+stima. Ogni aggiornamento sposta il critic di poco verso la stima nuova; tante stime rumorose, ognuna con un passo piccolo, si
+sommano in una media. Una rete allenata con l'errore quadratico verso bersagli rumorosi converge alla loro media.</li>
+</ul>
+<p>Nel nostro SAC <b>V non è una rete</b>: non c'è una V da allenare. V si stima al volo, con una pescata, ogni volta che serve (nella
+y al passo 4, in L_π al passo 6). La rete che impara, e che fa la media, è il critic Q.</p>
+<div class="box att"><b>Q non è il vantaggio.</b> Il vantaggio è A(s, a) = Q(s, a) − V(s): quanto <i>a</i> è meglio della media
+delle azioni in s. Lo usano PPO e A2C. Nel SAC non compare: si lavora sempre con Q e con V.</div>
+
+<h3>Passo 3. Bellman: il primo passo più il resto</h3>
+<p>Prendi la somma del passo 1 partendo da (s, a). Il primo termine è r, la reward di quel passo. Tutto il resto è la stessa somma
+che riparte da s', scontata una volta di γ: per definizione è V(s'). Quindi:</p>
+<div class="eq">Q(s, a) = r + γ·(1 − d)·V(s')</div>
+<p>Questa è l'<b>equazione di Bellman</b>, nella versione soft (V contiene l'entropia). (1 − d) spegne il futuro quando l'episodio è
+terminato davvero: dopo s' non c'è niente, e Q(s, a) = r. Nel nostro ambiente <code>terminated</code> è sempre falso, quindi d = 0:
+la fine per tempo è un troncamento, e lì il futuro c'era.</p>
+<p>Attenzione al ruolo di questa equazione: la Q vera la rispetta, il critic no, almeno all'inizio, perché è una rete appena
+inizializzata. Allenare il critic vuol dire spingerlo, coppia per coppia, a rispettarla.</p>
+
+<h3>Passo 4. Il voto giusto y</h3>
+<p>Per spingere il critic serve un numero da inseguire, un'etichetta. La si prende dal lato destro di Bellman, calcolato con quello
+che abbiamo in mano. Tre sostituzioni:</p>
+<ol>
+<li><b>V(s') è una media su tutte le azioni possibili in s': ne usiamo una sola</b>, a' pescata <i>adesso</i> dall'actor di oggi
+(la stima del passo 2; a' non si gioca, serve solo a interrogare i target).
+Non si usa l'azione registrata nella memoria: quella l'ha scelta un actor vecchio, e Q deve dire quanto vale continuare con l'actor di
+oggi. È questo che permette di imparare dalla memoria (off-policy).</li>
+<li><b>Q(s', a') la chiediamo ai target, e prendiamo il minimo dei due</b>: il minimo per prudenza (idea 5), i target perché sono
+lenti e il bersaglio non scappa (idea 6).</li>
+<li><b>Tutto senza gradiente</b>: y è un'etichetta, non una previsione.</li>
+</ol>
+<div class="eq">y = r + γ·(1 − d)·[ min(Q1_t(s', a'), Q2_t(s', a')) − α·log π(a'|s') ]        a' pescata adesso in s'
+                └──────────────────────── stima di V(s') ─────────────────────┘</div>
+<p>La parentesi quadra è V(s') del passo 2, con una pescata sola e i target al posto di Q: il voto di dove sei arrivato più il premio
+di curiosità di lì.</p>
+<p><b>Perché y è «più giusto» di Q(s, a).</b> Q(s, a) è tutta stima. In y un pezzo è vero: r, che l'ambiente ti ha dato davvero; solo
+il resto è stimato. Esempio: il critic dice Q(s, a) = 10; il passo vero ha dato r = 0.5, e i target stimano V(s') = 9.8. Allora
+y = 0.5 + 0.99·9.8 ≈ 10.20: il critic aveva sottostimato di 0.2, e la loss del passo 5 lo corregge.</p>
+<div class="box"><b>Tre cose che si confondono.</b> Il <b>return</b> è la somma vera delle reward fino alla fine dell'episodio: si
+conosce solo dopo, e il SAC non lo usa. <b>y</b> è un passo vero più il resto chiesto ai critic stessi (si dice
+<i>bootstrap</i>, o bersaglio TD): non serve aspettare la fine. Il <b>vantaggio</b> è Q − V, e qui non c'è.</div>
+
+<h3>Passo 5. La loss dei critic</h3>
+<p>Ora è un problema di regressione: per ogni riga del mucchio c'è una previsione, Q1(s, a), e un'etichetta, y. Si minimizza
+l'errore quadratico medio, per tutti e due i critic:</p>
+<div class="eq">L_Q = media (Q1(s, a) − y)²  +  media (Q2(s, a) − y)²</div>
+<ul>
+<li><b>Qui a viene dalla memoria</b>: è l'azione giocata davvero, l'unica per cui conosciamo r e s'.</li>
+<li><b>È una somma.</b> Ogni critic insegue y per conto suo: il primo termine muove solo q1, il secondo solo q2. Sommarli permette
+un solo <code>backward</code> e un solo ottimizzatore.</li>
+<li><b>y è fermo</b> mentre si fa il passo: la loss sposta Q verso y, non y verso Q.</li>
+<li><b>Il rumore della pescata non è un problema.</b> y contiene una sola a', quindi balla da un aggiornamento all'altro; ma
+minimizzando l'errore quadratico il critic converge alla media di y, cioè al valore con l'integrale vero (passo 2).</li>
+<li><b>Perché funziona.</b> Ogni aggiornamento porta l'informazione di una reward vera indietro di un passo. Ripetuto milioni di
+volte, le reward si propagano all'indietro per tutta la catena, e Q diventa coerente con Bellman.</li>
+</ul>
+
+<h3>Passo 6. La loss dell'actor</h3>
+<p>Che cosa vogliamo dall'actor? Che in ogni s scelga la nuvola che rende V(s) più grande possibile: azioni con voto alto, senza
+chiudersi del tutto. V(s) l'abbiamo già scritta al passo 2; la stimiamo con una pescata ã e chiediamo il voto ai critic. Massimizzare
+V è lo stesso che minimizzare −V:</p>
+<div class="eq">L_π = media [ α·log π(ã|s) − min(Q1(s, ã), Q2(s, ã)) ]        ã pescata adesso in s
+
+scritta per esteso, con i = 1 … 256 la riga del mucchio:
+L_π = (1/256)·Σ_i [ α·log π(ã_i|s_i) − min(Q1(s_i, ã_i), Q2(s_i, ã_i)) ]        ã_i: una pescata dalla nuvola in s_i</div>
+<div class="box"><b>Quale media? Due medie diverse, e se ne calcola una sola.</b> La media <i>sulle azioni</i>, quella dentro V(s)
+(l'integrale del passo 2), <b>non si calcola</b>: per ogni stato s_i si pesca una sola ã_i, e la parentesi di quella riga, cambiata
+di segno, è la stima a una pescata di V(s_i). La media <i>sugli stati</i>, sulle 256 righe del mucchio, <b>si calcola davvero</b>
+(è il <code>.mean()</code> del codice): l'actor è una rete sola per tutti gli stati, e deve alzare V in tutti quelli che l'agente
+incontra. Per ogni riga una pescata e un termine, poi la media dei 256 termini: la stessa struttura di L_Q.</div>
+<p><b>E il rumore della pescata singola?</b> L'actor non impara un valore, impara da che parte spostare la nuvola: conta la
+direzione del passo. Con la riparametrizzazione (qui sotto) il gradiente calcolato con una sola ã_i è rumoroso ma giusto in media;
+la media sui 256 stati e la media mobile di Adam lo smorzano, e in centinaia di migliaia di passi piccoli l'actor si muove come se
+avesse calcolato l'integrale.</p>
+<p>La parentesi di ogni riga è la stessa di y, ma in s invece che in s', e con il segno cambiato. Dentro ci sono due forze che
+tirano in direzioni opposte:</p>
+<ul>
+<li><b>−min Q</b> spinge la nuvola verso le azioni con il voto più alto, cioè a <b>stringersi</b> sull'azione migliore;</li>
+<li><b>α·log π</b> premia le nuvole larghe, cioè spinge ad <b>allargarsi</b>.</li>
+</ul>
+<p>α decide chi vince. L'entropia non sale «per forza»: sale finché il voto perso costa meno della curiosità guadagnata.</p>
+<p><b>Come arriva il gradiente all'actor.</b> L'actor non può far salire Q: i critic in questo passo sono fermi (si muove solo
+l'ottimizzatore dell'actor). Quello che può fare è <i>spostare le sue azioni</i> dove Q è alto. Per questo ã si pesca con il trucco
+della riparametrizzazione (livello 10): ã = tanh(centro + larghezza·ε), con ε rumore che non dipende dai pesi. Così ã è una funzione
+derivabile di centro e larghezza, e il gradiente scorre da Q, attraverso ã, fino ai pesi dell'actor: il critic dice da che parte
+spostare le azioni.</p>
+<p><b>Critic, non target.</b> Qui si usano q1 e q2, appena aggiornati: l'actor segue la stima più fresca. I target servono solo a
+tenere fermo y.</p>
+<div class="box">Nel lavoro originale questa loss è scritta come una distanza (la divergenza KL) fra la nuvola e la distribuzione
+proporzionale a e^(Q/α). Moltiplicata per α, è L_π più una costante che non dipende dall'actor: è la stessa loss.</div>
+
+<h3>Passo 7. La loss della temperatura</h3>
+<p>Resta α. Tenerlo fisso è scomodo: il valore giusto dipende dalla scala delle reward e da quanta esplorazione serve, e tutte e due
+cambiano durante il training. È più facile dire quanta entropia vogliamo: <b>H̄ = −2</b>, cioè meno il numero di azioni (la regola
+standard del SAC). Per ognuna delle 2 azioni è una gaussiana di larghezza σ ≈ 0.09 (se il centro è vicino a 0, dove la tanh quasi non
+deforma): stretta, su un intervallo largo 2, ma non un punto. La loss di α si costruisce in cinque mosse.</p>
+<p><b>1. Che cosa muove questa loss: α, non l'entropia.</b> L'entropia della nuvola dipende dai pesi dell'actor. α è un numero solo,
+una manopola: non cambia la nuvola direttamente. La cambia <i>dopo</i>, attraverso L_π: con α più grande la curiosità vale di più, e
+ai passi successivi l'actor allarga la nuvola. La loss di α deve dire soltanto come girare la manopola.</p>
+<p><b>2. Perché non un errore quadratico.</b> Viene spontaneo: c'è un valore voluto, H̄, e uno misurato, Ĥ (l'entropia stimata);
+minimizziamo (Ĥ − H̄)². Ma minimizzarlo rispetto a che cosa?</p>
+<ul>
+<li><b>Rispetto a log α:</b> Ĥ si calcola con il log π dell'actor, e lì dentro α non c'è. Il gradiente di (Ĥ − H̄)² rispetto a log α
+è <b>zero</b>: la manopola non si muoverebbe mai.</li>
+<li><b>Rispetto ai pesi dell'actor:</b> lì sì, si muoverebbe qualcosa, ma sarebbe un'altra cosa. L'actor verrebbe spinto
+direttamente a entropia −2, anche dove la Q chiede di stringere o di allargare: non più un compromesso pesato fra voto e curiosità,
+ma un vincolo forzato.</li>
+<li><b>Un errore quadratico su α stesso?</b> Servirebbe un'etichetta, «l'α giusto», e nessuno la conosce: è proprio quello che
+cerchiamo.</li>
+</ul>
+<p>Il nodo è questo: l'errore si misura su una grandezza (l'entropia), ma si può muovere solo un'altra grandezza (α), che agisce sulla
+prima con ritardo, attraverso l'actor. Non è un problema di regressione: è un problema di <b>controllo</b>.</p>
+<p><b>3. La regola che vogliamo: un controllo integrale.</b> Misura l'errore, e accumulalo:</p>
+<div class="eq">errore  = H̄ − Ĥ                      positivo se la nuvola è troppo stretta
+log α  ← log α + lr·(H̄ − Ĥ)        a ogni aggiornamento</div>
+<p>Finché l'entropia è sotto l'obiettivo, log α continua a salire; finché è sopra, continua a scendere; si ferma solo quando
+l'errore è zero. log α è la somma di tutti gli errori passati: è il <b>termine integrale</b> di un PID. Un termine solo
+proporzionale non basterebbe: all'equilibrio serve comunque un α diverso da zero, anche con errore zero, e solo un integratore lo
+trattiene.</p>
+<p><b>4. Dalla regola alla loss.</b> Il codice però sa fare una cosa sola: discesa del gradiente, log α ← log α − lr·∂L/∂log α. Per
+ottenere la regola del punto 3 serve una funzione L di log α la cui derivata sia <b>Ĥ − H̄</b> (con il meno della discesa diventa
++ lr·(H̄ − Ĥ)). La funzione più semplice con derivata costante è una retta. Si integra, e si sostituisce Ĥ:</p>
+<div class="eq">voglio:        ∂L / ∂ log α  =  Ĥ − H̄
+integro:       L  =  log α · (Ĥ − H̄)
+Ĥ = − media log π(ã|s):
+               L  =  log α · ( − media log π(ã|s) − H̄ )
+                  =  − log α · ( media log π(ã|s) + H̄ )
+                  =  − media [ log α · ( log π(ã|s) + H̄ ) ]        ← la loss del SAC, L_α</div>
+<p>L'ultimo passaggio porta log α e H̄ dentro la media: sono uguali per tutte le righe, quindi si può. Ecco da dove viene la forma:
+non è un errore da rendere piccolo, è una retta costruita apposta perché la sua pendenza sia l'errore di entropia. Il suo valore
+non vuol dire niente; conta solo la pendenza.</p>
+<p><b>5. La media di che cosa.</b> Delle 256 righe del mucchio, come nelle altre loss. Per ogni stato s_i si pesca una ã_i e si
+prende log π(ã_i|s_i); la media di questi 256 numeri, cambiata di segno, è Ĥ, l'entropia stimata in media sugli stati del mucchio.
+È giusto così: α è uno solo per tutti gli stati, quindi regola l'entropia media, non quella di uno stato preciso.</p>
+<div class="tabw"><table class="tab">
+<tr><th>situazione</th><th>errore H̄ − Ĥ</th><th>log α</th><th>effetto sull'actor, ai passi dopo</th></tr>
+<tr><td>nuvola troppo larga, Ĥ &gt; −2</td><td>negativo</td><td>scende</td><td>la curiosità vale meno: la nuvola si può stringere</td></tr>
+<tr><td>nuvola troppo stretta, Ĥ &lt; −2</td><td>positivo</td><td>sale</td><td>la curiosità vale di più: la nuvola si riallarga</td></tr>
+<tr><td>Ĥ = −2</td><td>zero</td><td>fermo</td><td>equilibrio</td></tr>
+</table></div>
+<p><b>Un esempio.</b> All'inizio α = 1 (log α = 0) e la nuvola è larga: Ĥ ≈ +1.4. L'errore è −2 − 1.4 = −3.4, quindi log α scende.
+Adam normalizza il passo: log α si sposta di circa lr = 0.001 ad aggiornamento, qualunque sia la grandezza dell'errore, e conta
+soprattutto il segno. In 300 aggiornamenti log α scende di circa 0.3, e α passa da 1 a e^(−0.3) ≈ 0.74.</p>
+<p><b>Tre dettagli.</b></p>
+<ul>
+<li><b>log π è staccato dal gradiente.</b> Senza il distacco, il gradiente di L_α arriverebbe anche all'actor, attraverso log π, e lo
+spingerebbe a cambiare la nuvola per abbassare questa retta: non è il suo compito. L'actor sente α solo attraverso L_π.</li>
+<li><b>Si impara log α, non α.</b> α = e^(log α) resta sempre positivo, e i passi diventano moltiplicativi: α può passare da 1 a 0.01
+senza mai attraversare lo zero.</li>
+<li><b>Nel lavoro originale</b> questa loss nasce da un problema con vincolo (massimizza le reward, con entropia media almeno H̄): α è
+il moltiplicatore di Lagrange del vincolo, e la regola del punto 3 è il modo standard di aggiornarlo.</li>
+</ul>
+
+<h3>Passo 8. I target inseguono piano</h3>
+<div class="eq">θ_t ← (1 − ρ)·θ_t + ρ·θ        ρ = 0.005</div>
+<p>θ sono i pesi di un critic, θ_t quelli della sua copia lenta. A ogni aggiornamento il target fa lo 0.5 % della strada verso il
+critic: è una media mobile, che ricorda più o meno gli ultimi 1/ρ = 200 aggiornamenti. Con ρ = 1 il target sarebbe il critic stesso
+e y si sposterebbe insieme alla rete che lo insegue; con ρ = 0 non si muoverebbe mai.</p>
+
+<h3>Passo 9. Tutto insieme: un aggiornamento</h3>
+<ol>
+<li>Pesca 256 righe (o, a, r, o2, d) dalla memoria.</li>
+<li>Critic: calcola y (passo 4), poi L_Q (passo 5), un passo di <code>q_opt</code>.</li>
+<li>Actor e temperatura: L_π (passo 6), un passo di <code>pi_opt</code>; L_α (passo 7), un passo di <code>a_opt</code>.</li>
+<li>Target: il soft update (passo 8).</li>
+</ol>
+<p>Prima i critic, poi l'actor: così l'actor impara dai voti appena corretti.</p>
+
+<h3>Il riassunto: le equazioni, e il metodo in cui finisce ognuna</h3>
 """)
 html("""<div class="tabw"><table class="tab">
 <tr><th>equazione</th><th>a parole</th><th>dove</th><th>livello</th></tr>
 <tr><td><div class="eq">y = r + γ·(1 − d)·[ min(Q1_t(s', a'), Q2_t(s', a')) − α·log π(a'|s') ]
-    con a' pescata dall'actor in s'</div></td><td>il voto giusto per (s, a)</td><td><code>aggiorna_critic</code></td><td>12</td></tr>
-<tr><td><div class="eq">L_Q = media (Q1(s, a) − y)² + media (Q2(s, a) − y)²</div></td><td>la loss dei due critic</td><td><code>aggiorna_critic</code></td><td>12</td></tr>
+    con a' pescata dall'actor in s'</div></td><td>il bersaglio dei critic: Bellman, cioè la reward vera più il valore stimato di s'</td><td><code>aggiorna_critic</code></td><td>12</td></tr>
+<tr><td><div class="eq">L_Q = media (Q1(s, a) − y)² + media (Q2(s, a) − y)²</div></td><td>la loss dei due critic: ognuno insegue y</td><td><code>aggiorna_critic</code></td><td>12</td></tr>
 <tr><td><div class="eq">L_π = media [ α·log π(ã|s) − min(Q1(s, ã), Q2(s, ã)) ]
-    con ã pescata dall'actor in s, con il gradiente</div></td><td>la loss dell'actor</td><td><code>aggiorna_actor_e_alpha</code></td><td>13</td></tr>
-<tr><td><div class="eq">L_α = − media [ log α · (log π(ã|s) + H̄) ]      H̄ = −2</div></td><td>la loss della temperatura</td><td><code>aggiorna_actor_e_alpha</code></td><td>13</td></tr>
+    con ã pescata dall'actor in s, con il gradiente</div></td><td>la loss dell'actor: −V(s), voto alto e nuvola larga</td><td><code>aggiorna_actor_e_alpha</code></td><td>13</td></tr>
+<tr><td><div class="eq">L_α = − media [ log α · (log π(ã|s) + H̄) ]      H̄ = −2</div></td><td>la loss della temperatura: il termostato dell'entropia</td><td><code>aggiorna_actor_e_alpha</code></td><td>13</td></tr>
 <tr><td><div class="eq">θ_t ← (1 − ρ)·θ_t + ρ·θ      ρ = 0.005</div></td><td>i target inseguono piano i critic</td><td><code>aggiorna_target</code></td><td>14</td></tr>
 </table></div>""")
 t("<h3>Gli oggetti, e chi li aggiorna</h3>")
@@ -54,6 +288,46 @@ html("""<div class="tabw"><table class="tab">
 <tr><td><code>log_alpha</code></td><td>un numero solo; α = e^(log α)</td><td><code>a_opt</code>, con L_α</td><td>un tensore</td></tr>
 <tr><td><code>buf</code></td><td>righe (o, a, r, o2, d)</td><td><code>add</code>, dal ciclo di training</td><td><code>ReplayBuffer</code></td></tr>
 </table></div>""")
+t("""<h3>Per ripassare</h3>
+<p>Prova a rispondere prima di aprire la risposta.</p>
+<ol>
+<li>y è il vantaggio, il return o il bersaglio di Q? <details><summary>risposta</summary>Il bersaglio di Q: il lato destro di Bellman,
+un passo vero (r) più il valore stimato di s'. Il return è la somma vera fino alla fine; il vantaggio è Q − V e nel SAC non c'è.</details></li>
+<li>V(s) è un integrale sulle azioni: nel codice quante azioni si pescano per stato, e chi fa la media? <details><summary>risposta</summary>Una
+sola: Q(s, ã) − α·log π(ã|s) è una stima rumorosa ma giusta in media. La media la fa l'addestramento: sul mucchio (256 stati
+diversi) e nel tempo (il critic, con l'errore quadratico, converge alla media dei bersagli). ã non si gioca nell'ambiente.</details></li>
+<li>Perché nella y l'azione a' si pesca adesso, e non si prende dalla memoria? <details><summary>risposta</summary>Q deve dire quanto
+vale continuare con l'actor di oggi; l'azione in memoria l'ha scelta un actor vecchio (e comunque la memoria non contiene a').</details></li>
+<li>Con d = 1 quanto vale y? E nel nostro ambiente quanto vale d? <details><summary>risposta</summary>y = r, perché dopo non c'è
+futuro. Da noi d = 0 sempre: la fine per tempo è un troncamento.</details></li>
+<li>Perché il meno davanti a log π nella definizione di entropia? <details><summary>risposta</summary>−log π è la sorpresa: grande
+per azioni rare. Il meno fa premiare le nuvole larghe.</details></li>
+<li>Perché l'entropia può essere negativa, e H̄ = −2 ha senso? <details><summary>risposta</summary>π è una densità e può superare 1:
+log π può essere positivo. Una gaussiana con σ = 0.1 ha entropia −0.88.</details></li>
+<li>α cresce, e in s' la nuvola è strettissima: y sale o scende? <details><summary>risposta</summary>Scende: log π(a'|s') è grande e
+positivo, quindi −α·log π è più negativo, e lo è di più se α è più grande.</details></li>
+<li>L_Q è una loss sola: allora i due critic imparano la stessa cosa? <details><summary>risposta</summary>Inseguono lo stesso y,
+ma ognuno con i suoi pesi: il primo termine muove solo q1, il secondo solo q2. Restano diversi perché partono da pesi iniziali
+diversi, ed è per questo che il minimo dei due è utile. La somma serve solo a fare un backward e un passo di ottimizzatore.</details></li>
+<li>Nella loss dell'actor, su che cosa si fa la media? <details><summary>risposta</summary>Sugli stati: le 256 righe del mucchio,
+un termine per riga. La media sulle azioni (l'integrale dentro V) non si fa: per ogni stato si pesca una sola ã, e il gradiente che
+ne esce è giusto in media.</details></li>
+<li>L_π fa salire Q? <details><summary>risposta</summary>No: i critic sono fermi. L'actor sposta le sue azioni dove Q è alto; il
+gradiente passa attraverso ã grazie alla riparametrizzazione.</details></li>
+<li>Perché L_π usa q1 e q2, e la y usa q1_t e q2_t? <details><summary>risposta</summary>I target servono solo a tenere fermo il
+bersaglio dei critic. L'actor deve seguire la stima più fresca.</details></li>
+<li>Perché la loss di α non è un errore quadratico (Ĥ − H̄)²? <details><summary>risposta</summary>Perché Ĥ non
+contiene α: il gradiente rispetto a log α sarebbe zero. α è una manopola che agisce sull'entropia con ritardo, attraverso l'actor; la
+regola giusta è un controllo integrale, log α ← log α + lr·(H̄ − Ĥ), e L_α è la retta la cui pendenza dà proprio quella regola.</details></li>
+<li>All'inizio la nuvola è larga: α sale o scende? <details><summary>risposta</summary>Scende: l'entropia stimata (circa +1.4) è
+sopra l'obiettivo −2, quindi Ĥ − H̄ &gt; 0 e log α diminuisce.</details></li>
+<li>Perché in L_α log π è staccato dal gradiente? <details><summary>risposta</summary>Quella loss deve muovere solo α. Col gradiente,
+cambierebbe anche l'actor per far tornare i conti.</details></li>
+<li>Cosa succede con ρ = 1? E con ρ = 0? <details><summary>risposta</summary>ρ = 1: il target è il critic stesso, y si sposta
+insieme alla rete che lo insegue e il training diventa instabile. ρ = 0: i target non si muovono mai e y resta quello dei critic
+iniziali.</details></li>
+</ol>
+""")
 t("""<h3>Lo scheletro di sac.py, riga per riga</h3>
 <p>Apri <code>sac.py</code>. Con le due tabelle davanti, ogni riga dello scheletro ha un motivo.</p>""")
 leggi(Q, "import copy", "LOG_STD_MIN, LOG_STD_MAX", [
@@ -118,13 +392,35 @@ niente; l'agente li mette insieme; le loss hanno bisogno dell'agente; <code>upda
 cap("memoria", "8", "La memoria: ReplayBuffer", "tutto quello che il SAC ha visto, in cinque tabelle; e come si pesca",
     corto="Memoria")
 t("""
-<p><b>Dove siamo.</b> Comincia l'agente, dal pezzo più semplice: una tabella di numeri. <b>Cosa fai.</b> I quattro metodi della
-memoria.</p>
-<p>Ogni passo di gioco lascia una riga: <code>(o, a, r, o2, d)</code>. Ogni aggiornamento pesca 256 righe <b>a caso</b>. Perché a caso:
+<p><b>Dove siamo.</b> Le equazioni sono costruite (la <a href="#sac-mappa">mappa</a>). <b>Cosa fai.</b> Il primo pezzo dell'agente,
+il più semplice: la memoria, cioè cinque tabelle di numeri e quattro metodi.</p>
+<p><b>Perché esiste.</b> Rileggi la y del passo 4: per calcolarla servono r, s' e d, cioè <i>un passo vero</i> giocato
+nell'ambiente, più la coppia (s, a) che si vuole votare. Una riga della memoria è esattamente questo: un passo giocato,
+<code>(o, a, r, o2, d)</code>, con <code>o</code> = s e <code>o2</code> = s'. La memoria è il serbatoio degli ingredienti di
+Bellman.</p>
+<p><b>Chi la usa.</b> Due utenti, in due momenti. Il ciclo di training, a ogni passo di gioco, chiama <code>add</code>: una riga in
+più. <code>update</code>, a ogni aggiornamento, chiama <code>sample(256)</code>: è il mucchio, il primo passo del flusso di un
+aggiornamento. In mezzo, <code>__len__</code> dice quante righe ci sono, cioè fra quante si può pescare.</p>
+<p><b>Perché le righe vecchie servono ancora.</b> Una riga l'ha giocata un actor di qualche migliaio di aggiornamenti fa. Va bene lo
+stesso: (s, a, r, s') sono fatti del mondo («in s ho fatto a, è successo questo»), non dell'actor. L'actor di oggi entra solo dopo,
+quando nella y si pesca a' adesso. È questo che rende il SAC <i>off-policy</i>.</p>
+<p><b>Perché si pesca a caso.</b> Ogni aggiornamento pesca 256 righe <b>a caso</b>, e non le ultime 256:
 due passi consecutivi distano 10 ms e sono quasi identici. Imparare in ordine vorrebbe dire imparare 256 volte la stessa situazione, e
 la rete dimenticherebbe il resto. Pescando da tutta la memoria, un mucchio contiene pazienti, ritardi e momenti del respiro diversi.</p>
-<p>La memoria è <b>circolare</b>: quando è piena si ricomincia dalla riga 0, sopra le righe più vecchie. Servono tre numeri: quante
-righe ci stanno (<code>size</code>), dove scrivere la prossima (<code>ptr</code>), e se ha già fatto un giro (<code>full</code>).</p>
+<p><b>Perché circolare.</b> La memoria ha un numero massimo di righe: quando è piena si ricomincia dalla riga 0, sopra le righe più
+vecchie. Servono tre numeri: quante righe ci stanno (<code>size</code>), dove scrivere la prossima (<code>ptr</code>), e se ha già
+fatto un giro (<code>full</code>). Nel nostro training la memoria è grande quanto il numero di passi, quindi non gira mai; il giro
+serve quando si allena più a lungo.</p>
+<p><b>Com'è fatta.</b> Non una lista di righe, ma cinque tabelle numpy, una per colonna, tutte con lo stesso numero di righe. La
+riga i di ogni tabella è un pezzo dello stesso passo:</p>
+<div class="tabw"><table class="tab">
+<tr><th>tabella</th><th>nella teoria</th><th>forma</th></tr>
+<tr><td><code>obs</code></td><td>s</td><td>(size, 54)</td></tr>
+<tr><td><code>act</code></td><td>a, l'azione giocata</td><td>(size, 2)</td></tr>
+<tr><td><code>rew</code></td><td>r</td><td>(size, 1)</td></tr>
+<tr><td><code>next_obs</code></td><td>s'</td><td>(size, 54)</td></tr>
+<tr><td><code>done</code></td><td>d</td><td>(size, 1)</td></tr>
+</table></div>
 <h3>1. Le tabelle</h3>""")
 scrivi(Q, K(Q, "TODO: self.size, self.ptr, self.full", 'LIVELLO 8: ReplayBuffer.__init__")'),
        SR(Q, "self.size, self.ptr, self.full = size, 0, False", "self.done = np.zeros("), spiega=[
@@ -138,7 +434,7 @@ scrivi(Q, K(Q, "TODO: self.size, self.ptr, self.full", 'LIVELLO 8: ReplayBuffer.
     ("self.next_obs = np.zeros(", "Le osservazioni dopo il passo."),
     ("self.done = np.zeros(", "La fine vera (<code>terminated</code>), anche lei in colonna. 1.0 vuol dire «da qui nessun futuro»."),
 ])
-t("""<p>Quanto occupa: in training la memoria è grande quanto il numero di passi, 300 000 righe. Le due tabelle di osservazioni sono
+t("""<p>Quanto occupa: con 300 000 righe, le due tabelle di osservazioni sono
 300 000 × 54 × 4 byte ≈ 65 MB l'una; il resto è poco.</p>
 <h3>2. Scrivere una riga</h3>""")
 scrivi(Q, K(Q, "TODO: scrivi la riga ptr", 'LIVELLO 8: ReplayBuffer.add")'),
@@ -190,8 +486,19 @@ t("""<p><b>Cosa hai adesso.</b> La memoria scrive, gira, pesca. Il prossimo pezz
 cap("critic", "9", "Il critic: QNet", "PyTorch in cinque idee; una rete che dà un voto a una coppia (osservazione, azione)",
     corto="Critic")
 t("""
-<p><b>Dove siamo.</b> La memoria c'è. <b>Cosa fai.</b> La prima rete. Prima le cinque idee di PyTorch che ti servono, poi le tre righe
-del critic.</p>
+<p><b>Dove siamo.</b> La memoria c'è. <b>Cosa fai.</b> La prima rete. Prima il ponte con la teoria, poi le cinque idee di PyTorch
+che ti servono, poi le tre righe del critic.</p>
+<p><b>Dalla carta al codice.</b> Sulla carta Q(s, a) è una funzione: due argomenti, un numero. Nel codice è una classe,
+<code>QNet</code>: una rete che riceve s e a attaccati (54 + 2 = 56 numeri) e restituisce un numero, il voto. La classe è una sola,
+ma l'agente ne creerà <b>quattro</b> copie, con la stessa forma e pesi diversi: <code>q1</code>, <code>q2</code> e i loro target
+<code>q1_t</code>, <code>q2_t</code>. E le stesse reti compaiono in tre posti delle equazioni:</p>
+<div class="tabw"><table class="tab">
+<tr><th>nella teoria</th><th>nel codice</th><th>dove</th></tr>
+<tr><td>Q1_t(s', a'), Q2_t(s', a')</td><td><code>self.q1_t(o2, a2)</code>, <code>self.q2_t(o2, a2)</code></td><td>la y, livello 12</td></tr>
+<tr><td>Q1(s, a), Q2(s, a)</td><td><code>self.q1(o, a)</code>, <code>self.q2(o, a)</code></td><td>L_Q, livello 12</td></tr>
+<tr><td>Q1(s, ã), Q2(s, ã)</td><td><code>self.q1(o, a)</code> con a pescata adesso</td><td>L_π, livello 13</td></tr>
+</table></div>
+<p>Qui scrivi solo la classe: com'è fatta una rete che dà un voto.</p>
 <h3>PyTorch in cinque idee</h3>
 <ol>
 <li><b>Tensore</b>: un array come quelli di numpy, che in più si ricorda le operazioni fatte, per calcolare i gradienti.</li>
@@ -244,8 +551,23 @@ cap("actor", "10", "L'actor: una nuvola, una pescata, la tanh", "la gaussiana, i
 t("""
 <p><b>Dove siamo.</b> Memoria e giudice ci sono. <b>Cosa fai.</b> L'actor, in tre metodi. È il pezzo con più matematica: un'idea alla
 volta, e ogni idea con la sua prova.</p>
-<p>L'actor non dà un'azione: dà una <b>nuvola</b>. Per ognuna delle due azioni una gaussiana, con centro μ e larghezza σ, tutte e due
-calcolate dalla rete in funzione dell'osservazione. La rete ha un corpo comune e due «teste»: una per μ, una per log σ.</p>
+<p><b>Dalla carta al codice.</b> Sulla carta π(·|s) è la nuvola: per ognuna delle due azioni una gaussiana, con centro μ e
+larghezza σ, tutte e due funzione dell'osservazione. Nel codice è la classe <code>Actor</code>, in tre metodi che seguono proprio
+quest'ordine:</p>
+<ol>
+<li><code>__init__</code>: i pezzi della rete. Un corpo comune e due «teste», una per μ e una per log σ.</li>
+<li><code>forward</code>: dall'osservazione ai parametri della nuvola, (μ, log σ).</li>
+<li><code>sample</code>: dalla nuvola a una pescata. Restituisce tre cose: l'azione pescata, la sua log π, e il centro della
+nuvola.</li>
+</ol>
+<p>Quelle tre uscite sono tutto ciò che le equazioni chiedono all'actor. La stessa <code>sample</code> serve in quattro posti:</p>
+<div class="tabw"><table class="tab">
+<tr><th>chiamata</th><th>nella teoria</th><th>dove</th></tr>
+<tr><td><code>sample(o2)</code>: azione e log π</td><td>a' e log π(a'|s'), nella y</td><td>livello 12, senza gradiente</td></tr>
+<tr><td><code>sample(o)</code>: azione e log π</td><td>ã e log π(ã|s), in L_π e L_α</td><td>livello 13, con gradiente</td></tr>
+<tr><td><code>sample(o)</code>: azione</td><td>l'azione giocata nell'ambiente</td><td><code>act</code>, livello 11</td></tr>
+<tr><td><code>sample(o)</code>: centro</td><td>l'azione senza esplorare</td><td><code>act</code> in valutazione</td></tr>
+</table></div>
 <h3>1. Il corpo, le due teste, la scala dell'azione</h3>""")
 scrivi(Q, K(Q, "TODO: super().__init__(); corpo, due teste", 'LIVELLO 10: Actor.__init__")'),
        SR(Q, "super().__init__()", 'self.register_buffer("bias"', dopo="class Actor(nn.Module):"), spiega=[
@@ -330,6 +652,25 @@ cap("agente", "11", "L'agente: cinque reti, tre ottimizzatori, la temperatura", 
     "che gioca", corto="Agente")
 t("""<p><b>Dove siamo.</b> Hai le tre classi. <b>Cosa fai.</b> Il costruttore dell'agente crea gli oggetti della seconda tabella della
 <a href="#sac-mappa">mappa</a>, poi i due metodi più corti.</p>
+<p><b>Perché cinque reti e tre ottimizzatori.</b> I numeri vengono dalle equazioni, con una regola sola: <i>ogni loss ha il suo
+ottimizzatore, e ogni ottimizzatore tocca solo i parametri che gli dai</i>.</p>
+<ul>
+<li>Le loss sono tre (L_Q, L_π, L_α): quindi <b>tre ottimizzatori</b>.</li>
+<li>Le reti che imparano con una loss sono tre: l'actor e i due critic. I due critic stanno nella stessa loss, L_Q, quindi
+condividono un ottimizzatore.</li>
+<li>Le reti che non imparano con una loss sono due: i target. Nessun ottimizzatore; li muove il soft update.</li>
+<li>Più log α: non è una rete, è un numero, ma ha il suo ottimizzatore.</li>
+</ul>
+<div class="tabw"><table class="tab">
+<tr><th>oggetto</th><th>quanti numeri</th><th>lo muove</th><th>con la loss</th></tr>
+<tr><td><code>actor</code></td><td>80 900</td><td><code>pi_opt</code>, passo 3e-4</td><td>L_π</td></tr>
+<tr><td><code>q1</code>, <code>q2</code></td><td>80 641 ciascuno</td><td><code>q_opt</code>, passo 1e-3</td><td>L_Q</td></tr>
+<tr><td><code>q1_t</code>, <code>q2_t</code></td><td>80 641 ciascuno</td><td>il soft update</td><td>nessuna</td></tr>
+<tr><td><code>log_alpha</code></td><td>1</td><td><code>a_opt</code>, passo 1e-3</td><td>L_α</td></tr>
+</table></div>
+<p>La regola ha una conseguenza che la teoria dava per scontata. In L_π il gradiente arriva anche ai pesi dei critic, perché passa
+attraverso di loro; ma <code>pi_opt.step()</code> sposta solo l'actor. È così che «i critic restano fermi» diventa vero nel
+codice.</p>
 <h3>1. Le tre reti che si allenano</h3>""")
 scrivi(Q, K(Q, "TODO: actor, q1, q2, q1_t, q2_t (senza gradiente)", 'LIVELLO 11: SAC.__init__")'),
        SR(Q, "self.actor = Actor(obs_dim, act_dim, act_low, act_high, hidden)", "self.q2 = QNet(obs_dim, act_dim, hidden)"), spiega=[
@@ -361,7 +702,10 @@ scrivi(Q, SR(Q, "p.requires_grad_(False)", "p.requires_grad_(False)"),
 ])
 t("""<h3>4. La temperatura</h3>
 <p>α deve essere positivo. Il trucco è lo stesso di σ: si impara <b>log α</b>, che può essere qualunque numero, e si usa α = e^(log α).
-L'obiettivo di entropia è −2, cioè meno il numero di azioni: la regola empirica dell'articolo del SAC.</p>""")
+L'obiettivo di entropia è −2, cioè meno il numero di azioni: la regola empirica dell'articolo del SAC.</p>
+<p>α compare in due ruoli diversi, e il codice li tiene separati. In L_Q e in L_π è un <b>peso fisso</b>: durante quei passi α non
+deve cambiare. In L_α è <b>la cosa che si muove</b>. Per questo ci saranno due modi di leggerlo: il tensore <code>log_alpha</code>,
+con il gradiente, solo in L_α; e il numero <code>alpha</code> (punto 5), senza gradiente, in tutte le altre loss.</p>""")
 scrivi(Q, SR(Q, "self.pi_opt = torch.optim.Adam(", "self.pi_opt = torch.optim.Adam("),
        SR(Q, "self.pi_opt = torch.optim.Adam(", "self.gamma, self.rho = gamma, rho"), spiega=[
     ("self.log_alpha = torch.zeros(1, requires_grad=True)", "log α parte da 0, quindi α parte da 1. <code>requires_grad=True</code>: è "
@@ -410,7 +754,8 @@ t("""<p><b>Cosa hai adesso.</b> Un agente che sa giocare, ma non ancora imparare
 cap("loss-critic", "12", "La loss dei critic", "il voto giusto senza gradiente, l'errore quadratico, i tre tempi di un passo "
     "PyTorch", corto="Loss Q")
 t("""
-<p><b>Dove siamo.</b> L'agente gioca. <b>Cosa fai.</b> Il primo metodo che impara: le prime due righe della tabella delle equazioni.</p>
+<p><b>Dove siamo.</b> L'agente gioca. <b>Cosa fai.</b> Il primo metodo che impara: un passo dei critic, dal mucchio al passo di Adam. Sono
+le prime due righe della tabella delle equazioni (costruite nella <a href="#sac-mappa">mappa</a>, passi 3–5).</p>
 <div class="eq">y = r + γ·(1 − d)·[ min(Q1_t(s', a'), Q2_t(s', a')) − α·log π(a'|s') ]        a' pescata dall'actor in s'
 L_Q = media (Q1(s, a) − y)² + media (Q2(s, a) − y)²</div>
 <p><b>y a parole.</b> Quanto vale aver fatto a in s? La reward che hai preso adesso, più il valore di dove sei arrivato, scontato di γ.
@@ -423,6 +768,18 @@ votare l'actor di oggi. È questo che rende il SAC off-policy.</li>
 sempre falso), e la fine per tempo non entra qui: il futuro c'era.</li>
 <li><b>Perché senza gradiente.</b> y è il bersaglio, un'etichetta: la loss deve spostare Q verso y, non y verso Q.</li>
 </ul>
+<p><b>Dalla carta al codice.</b> Ogni simbolo della formula ha il suo nome nel codice. Tutti sono tensori con 256 righe, una per riga
+del mucchio: la formula si scrive una volta e vale per tutte le righe insieme.</p>
+<div class="tabw"><table class="tab">
+<tr><th>sulla carta</th><th>nel codice</th><th>forma</th></tr>
+<tr><td>s, a, r, s', d</td><td><code>o, a, r, o2, d</code> (dal mucchio)</td><td>(256, 54), (256, 2), (256, 1), (256, 54), (256, 1)</td></tr>
+<tr><td>a', log π(a'|s')</td><td><code>a2, logp2 = self.actor.sample(o2)</code></td><td>(256, 2), (256, 1)</td></tr>
+<tr><td>min(Q1_t(s', a'), Q2_t(s', a'))</td><td><code>torch.min(self.q1_t(o2, a2), self.q2_t(o2, a2))</code></td><td>(256, 1)</td></tr>
+<tr><td>α, γ</td><td><code>self.alpha</code>, <code>self.gamma</code></td><td>numeri</td></tr>
+<tr><td>y</td><td><code>y</code></td><td>(256, 1)</td></tr>
+<tr><td>media (Q1(s, a) − y)²</td><td><code>F.mse_loss(self.q1(o, a), y)</code></td><td>un numero</td></tr>
+</table></div>
+<p>Il codice ha due parti, nello stesso ordine del flusso: prima l'etichetta (senza gradiente), poi l'errore e il passo.</p>
 <h3>1. Il voto giusto</h3>""")
 scrivi(Q, K(Q, "TODO: voto giusto senza gradiente", 'LIVELLO 12: SAC.aggiorna_critic")'),
        SR(Q, "with torch.no_grad():", "y = r + self.gamma * (1.0 - d) * q_next", dopo="def aggiorna_critic"), spiega=[
@@ -471,15 +828,29 @@ t("""<p><b>Cosa hai adesso.</b> I critic imparano. Adesso l'actor, che impara da
 cap("loss-actor", "13", "La loss dell'actor e della temperatura", "cercare azioni con un voto alto restando curiosi; e il "
     "termostato dell'entropia", corto="Loss π, α")
 t("""
-<p><b>Dove siamo.</b> I critic imparano. <b>Cosa fai.</b> La terza e la quarta riga della tabella.</p>
+<p><b>Dove siamo.</b> I critic imparano. <b>Cosa fai.</b> La terza e la quarta riga della tabella (costruite nella <a href="#sac-mappa">mappa</a>, passi 6–7).</p>
 <div class="eq">L_π = media [ α·log π(ã|s) − min(Q1(s, ã), Q2(s, ã)) ]        ã pescata con rsample
 L_α = − media [ log α · (log π(ã|s) + H̄) ]</div>
 <p><b>L'actor.</b> Rendere piccola L_π vuol dire due cose insieme: azioni con un voto alto (−Q piccolo) e nuvole larghe (log π piccolo,
 cioè entropia alta), pesate da α. Il gradiente passa dai critic, attraverso ã (ecco perché serve <code>rsample</code>), fino ai pesi
 dell'actor: i critic dicono all'actor in che direzione spostare le azioni. I critic qui non cambiano: l'ottimizzatore dell'actor
 tocca solo l'actor.</p>
-<p><b>La temperatura, un termostato.</b> −log π è una stima dell'entropia. Se l'entropia è sotto l'obiettivo (log π + H̄ &gt; 0),
-il gradiente di L_α fa <b>salire</b> log α: la curiosità vale di più e la nuvola si allarga. Se è sopra, α scende.</p>
+<p><b>La temperatura, un termostato.</b> Come al passo 7 della mappa: la regola che vogliamo è un controllo integrale,
+log α ← log α + lr·(H̄ − Ĥ), e L_α è la retta in log α la cui pendenza dà proprio quella regola. Se l'entropia è sotto l'obiettivo,
+log α <b>sale</b>: la curiosità vale di più e la nuvola si allarga. Se è sopra, α scende.</p>
+<p><b>Dalla carta al codice.</b></p>
+<div class="tabw"><table class="tab">
+<tr><th>sulla carta</th><th>nel codice</th><th>nota</th></tr>
+<tr><td>ã, log π(ã|s)</td><td><code>a, logp, _ = self.actor.sample(o)</code></td><td>con il gradiente: una pescata per riga</td></tr>
+<tr><td>min(Q1(s, ã), Q2(s, ã))</td><td><code>torch.min(self.q1(o, a), self.q2(o, a))</code></td><td>i critic, non i target</td></tr>
+<tr><td>α (in L_π)</td><td><code>self.alpha</code></td><td>un numero: peso fisso</td></tr>
+<tr><td>media [ … ] sulle 256 righe</td><td><code>( … ).mean()</code></td><td>la media sugli stati</td></tr>
+<tr><td>log α (in L_α)</td><td><code>self.log_alpha</code></td><td>il tensore: la cosa che si muove</td></tr>
+<tr><td>log π staccato</td><td><code>logp.detach()</code></td><td>L_α non deve muovere l'actor</td></tr>
+<tr><td>H̄</td><td><code>self.target_entropy</code></td><td>−2</td></tr>
+</table></div>
+<p>Le due loss usano la <b>stessa</b> pescata: prima l'actor, con un passo di <code>pi_opt</code>; poi la temperatura, con un passo
+di <code>a_opt</code>.</p>
 <h3>1. L'actor</h3>""")
 scrivi(Q, K(Q, "TODO: loss dell'actor, un passo; loss di alpha", 'LIVELLO 13: SAC.aggiorna_actor_e_alpha")'),
        SR(Q, "a, logp, _ = self.actor.sample(o)", "self.pi_opt.step()"), spiega=[
@@ -529,7 +900,10 @@ cap("target", "14", "Target, update, salvataggio", "i gemelli lenti, l'ordine di
 t("""<p><b>Dove siamo.</b> Le loss ci sono. <b>Cosa fai.</b> L'ultima equazione e i tre metodi di servizio.</p>
 <div class="eq">θ_t ← (1 − ρ)·θ_t + ρ·θ        ρ = 0.005</div>
 <p>A ogni aggiornamento ogni peso dei target fa lo 0.5 % della strada verso il peso del suo critic: una media mobile, con una
-memoria di circa 1/ρ = 200 aggiornamenti. Il bersaglio y si muove, ma piano.</p>
+memoria di circa 1/ρ = 200 aggiornamenti. Il bersaglio y si muove, ma piano. Sulla carta θ è «i pesi»; nel codice sono i tensori di
+<code>net.parameters()</code>, e la formula si applica a ognuno, elemento per elemento.</p>
+<p>Poi <code>update</code>, che mette in fila tutto il flusso: pesca, critic, actor e temperatura, target. È lo schema della mappa,
+passo 9, e il ciclo di training lo chiamerà una volta per ogni passo di gioco, dopo i primi 10 000.</p>
 <h3>1. Il soft update</h3>""")
 scrivi(Q, K(Q, "TODO: soft update dei due target", 'LIVELLO 14: SAC.aggiorna_target")'),
        SR(Q, "for net, net_t in ((self.q1, self.q1_t), (self.q2, self.q2_t)):", "p_t.mul_(1.0 - self.rho).add_(self.rho * p)"),
