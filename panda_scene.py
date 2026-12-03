@@ -5,9 +5,9 @@ Il contatto NON e' calcolato da MuJoCo: la forza del tessuto viene da Tissue.con
 viene applicata alla sonda con apply_tip_force(). Il torso e' un heightfield senza collisioni, aggiornato
 solo per la grafica.
 
-Prerequisito: modello Panda dalle Menagerie
-    git clone --depth 1 https://github.com/google-deepmind/mujoco_menagerie.git
-e imposta PANDA_DIR qui sotto (o la variabile d'ambiente PANDA_DIR).
+Modello Panda: dalle Menagerie di DeepMind (https://github.com/google-deepmind/mujoco_menagerie, Apache 2.0).
+Nel repo c'e' solo quello che serve, in mujoco_menagerie/franka_emika_panda (panda_nohand.xml, le sue mesh e la
+LICENSE). Per usare un'altra copia: variabile d'ambiente PANDA_DIR.
 """
 # =====================================================================================================
 #  COME SONO SCRITTI I COMMENTI DI STUDIO
@@ -37,10 +37,11 @@ import numpy as np
 import mujoco
 
 # COSA: os.environ.get(chiave, default) restituisce la variabile d'ambiente PANDA_DIR se esiste, altrimenti la
-#       stringa fissa; Path(...) la trasforma in percorso.
-# PERCHÉ: il Panda NON e' nel repo, sta nelle Menagerie di DeepMind (cartella mujoco_menagerie).
+#       cartella del repo; Path(__file__).parent = la cartella di questo file, ovunque sia stato clonato.
+# PERCHÉ: il Panda viene dalle Menagerie di DeepMind; la parte che serve e' copiata nel repo, cosi' chi clona
+#         puo' far girare tutto senza scaricare altro.
 # DOVE: build_model(), prima riga: MjSpec.from_file(PANDA_DIR / "panda_nohand.xml").
-PANDA_DIR = Path(os.environ.get("PANDA_DIR", "/home/campri/Scrivania/Robotics/mujoco_menagerie/franka_emika_panda"))
+PANDA_DIR = Path(os.environ.get("PANDA_DIR", Path(__file__).parent / "mujoco_menagerie" / "franka_emika_panda"))
 
 # griglia grafica del torso (heightfield)
 # COSA: numero di punti della griglia del torso: 81 colonne lungo x, 61 righe lungo y. Con le semi-dimensioni
