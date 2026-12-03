@@ -277,17 +277,21 @@ t("""<p>Prima del totale ci sono la tabella caso per caso e tre riassunti (<code
 l'actor aiuta. Alla fine il file scrive <code>out_sac/confronto_sac.csv</code> e <code>out_sac/confronto_sac.png</code>: a
 sinistra un punto per caso (sotto la diagonale vince l'actor), a destra il miglioramento di ogni caso.</p>
 <h3>I numeri</h3>
-<p>Con il checkpoint a circa 80 000 passi, poco più di un decimo del training:</p>""")
+<p>Con l'actor finale (700 000 passi), e fra parentesi il checkpoint a circa 80 000 passi, poco più di un decimo del
+training:</p>""")
 html("""<div class="tabw"><table class="tab">
-<tr><th></th><th>ammettenza sola</th><th>con l'actor</th></tr>
-<tr><td>e_rms medio sui 36 casi</td><td>0.0670 N</td><td>0.0444 N (−34 %)</td></tr>
-<tr><td>casi vinti dall'actor</td><td></td><td>36 su 36</td></tr>
-<tr><td>picco sopra, il peggiore</td><td>0.553 N</td><td>0.410 N</td></tr>
-<tr><td>picco sotto, il peggiore</td><td>1.244 N</td><td>1.110 N</td></tr>
+<tr><th></th><th>ammettenza sola</th><th>con l'actor finale</th><th>(checkpoint 80 000)</th></tr>
+<tr><td>e_rms medio sui 36 casi</td><td>0.0670 N</td><td>0.0393 N (−41 %)</td><td>(0.0444 N, −34 %)</td></tr>
+<tr><td>casi vinti dall'actor</td><td></td><td>36 su 36</td><td>(36 su 36)</td></tr>
+<tr><td>picco sopra, il peggiore</td><td>0.553 N</td><td>0.267 N</td><td>(0.410 N)</td></tr>
+<tr><td>picco sotto, il peggiore</td><td>1.244 N</td><td>1.175 N</td><td>(1.110 N)</td></tr>
 </table></div>""")
-t("""<p>L'actor migliora di più nei sussulti brevi (seme 1: −50 %) e meno nel sussulto forte del seme 7 (−23 %), che resta il caso
-difficile. Con il ritardo il guadagno cala poco: −36 % a 2 ms, −31 % a 10 ms. Lo stesso comando, lanciato a fine training, dà i
-numeri dell'actor finale:</p>
+t("""<p>Il guadagno dipende soprattutto dai sussulti: −46 % senza sussulti, −63 % con quelli brevi del seme 1, −52 % con il seme 9,
+e solo −27 % con il sussulto forte del seme 7, che resta il caso difficile: lì il picco sotto (1.18 N) resta vicino a quello
+dell'ammettenza (1.24 N), ed è l'unico numero peggiore del checkpoint (1.11 N). Il ritardo, dentro il range del training, quasi non conta:
+−40 % a 2 ms, −41 % a 6 ms, −43 % a 10 ms. Il paziente nemmeno: −42 % per il minimo e il medio, −40 % per il massimo. Rispetto
+al checkpoint, il training lungo ha abbassato soprattutto i picchi sopra il riferimento (0.41 → 0.27 N, la metà
+dell'ammettenza), quelli che la reward punisce due volte. Per rifare il confronto:</p>
 <pre class="cmd">$PY confronto_sac.py</pre>
 <p>La verifica del livello controlla le costanti, che i ritardi stiano nel range del training, che i pesi siano quelli della tua
 V_CONTACT, e che gli episodi di <code>confronto_sac.py</code> coincidano, fino all'ultima cifra, con un episodio scritto dentro la
