@@ -143,3 +143,32 @@ Episodi diversi da quelli di `confronto_sac.py`: 6 pazienti (riposo min/medio/ma
 - Lezione: l'actor generalizza ai sussulti mai visti, ma NON a ritardi e rigidezze fuori dal training.
   Il range del training deve coprire il ritardo reale (da misurare) con margine, e tutti i pazienti attesi.
 - Rappresentazione grafica: artifact https://claude.ai/artifact/CrzHEhbbhuDojrT1rpe9eP
+
+---
+
+## Pazienti veri, ritardo basso (`confronto_pazienti_veri.py`, 5 dicembre 2026)
+
+Rigidezze misurate in vivo da Remus et al. 2024 (Front. Bioeng. Biotechnol. 12:1384062, indentatore su 10 volontari),
+**fuori dal training di tutti e tre gli actor**: muscoli rilassati, tratto iniziale, 240-340 N/m (sotto K_ANT_RANGE) e
+muscoli attivati 1080-1430 N/m (nel buco fra 1000, massimo a riposo, e 1600, minimo dei contratti di t3).
+5 pazienti x ritardi 1-9 ms x sussulti 0/15/17/30 (semi mai usati) = 180 episodi per politica.
+Grafici e tabella in `out_sac/confronto_pazienti_veri/`. Metriche solo sulla scansione (< 25.5 s).
+
+| ritardo | | ammettenza | t1 | t2 | t3 |
+|---|---|---|---|---|---|
+| 1-6 ms | errore RMS medio | 48.1 mN | 21.8 mN | 24.7 mN | **15.8 mN** |
+| | vince l'errore / il picco sopra | | 119 / 120 su 120 | 120 / 116 su 120 | **120 / 120 su 120** |
+| | picco sopra massimo | 330 mN | 193 mN | 234 mN | **130 mN** |
+| 7 ms | errore RMS medio | 48.3 mN | 27.5 mN | 26.5 mN | **19.1 mN** |
+| 8-9 ms | errore RMS medio | 48.3 mN | 35.9 mN | **29.2 mN** | 38.2 mN |
+| | vince l'errore | | 29/40 | 37/40 | 30/40 |
+
+- Fino a 6 ms t3 e' il migliore su tutti i pazienti, anche su rigidezze mai viste (-66/-68 %): **sulla rigidezza
+  t3 generalizza**, sia sotto il range sia nel buco fra riposo e contratti.
+- t1 e t2 vibrano gia' a 5 ms sui pazienti attivati (si vede nella traccia di forza); t1 a 8-9 ms sul paziente piu'
+  rigido diventa peggio dell'ammettenza.
+- **Sul ritardo t3 non generalizza**: il gomito e' a 7 ms, il bordo del suo training; a 8-9 ms il vantaggio cala a
+  -6/-29 % e il picco sopra torna vicino a quello dell'ammettenza.
+- Scelta dell'actor, una volta misurato il ritardo in laboratorio: fino a ~6 ms t3. Sopra, t2 NON e' un ripiego
+  sicuro: a riposo va bene, ma sull'addome contratto fa oscillare l'anello (10 ms, 1900 N/m: 0.81 N contro 0.046
+  dell'ammettenza). Meglio un nuovo training come t3, con il range di ritardo spostato sul valore misurato + margine.

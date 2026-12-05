@@ -42,14 +42,14 @@ F_LOSS = 1.0        # [N] sotto questa forza vera il contatto e' perso (come in 
 
 
 def episodio(args):
-    pol, paz, d, ev = args
+    """args = (politica, nome del paziente, k_ant, k_lat, ritardo [ms], seme dei sussulti): una riga di metriche e la forza vera."""
+    pol, paz, k_ant, k_lat, d, ev = args
     torch.set_num_threads(1)
     env = AdmittanceEnv()
     agent = None
     if POLITICHE[pol] is not None:
         agent = SAC(env.observation_space.shape[0], env.action_space.shape[0], env.action_space.low, env.action_space.high)
         agent.load(POLITICHE[pol])
-    k_ant, k_lat = PAZIENTI[paz]
     r = gioca(env, dict(k_ant=k_ant, k_lat=k_lat, delay_steps=d, events_seed=ev), agent)
     e = r["F_DES"] - r["fn"]
     m = r["t"] < CUT
@@ -81,7 +81,7 @@ def main():
         if POLITICHE[pol] is not None and not Path(POLITICHE[pol]).exists():
             print(f"{pol}: mancano i pesi {POLITICHE[pol]}, salto")
             continue
-        lavori = [(pol, p, d, ev) for p, d, ev in itertools.product(PAZIENTI, RITARDI, SUSSULTI)]
+        lavori = [(pol, p, *PAZIENTI[p], d, ev) for p, d, ev in itertools.product(PAZIENTI, RITARDI, SUSSULTI)]
         print(f"{pol}: {len(lavori)} episodi su {a.processi} processi ...", flush=True)
         with Pool(a.processi) as pool:
             res = pool.map(episodio, lavori)
@@ -90,7 +90,7 @@ def main():
             f.write(",".join(righe[0]) + "\n")
             for r in righe:
                 f.write(",".join(str(v) for v in r.values()) + "\n")
-        np.savez_compressed(out / f"{pol}.npz", **{f"{p}|{d}|{ev}": fn for (_, p, d, ev), (_, fn) in zip(lavori, res)})
+        np.savez_compressed(out / f"{pol}.npz", **{f"{p}|{d}|{ev}": fn for (_, p, _, _, d, ev), (_, fn) in zip(lavori, res)})
         e = np.array([r["e_rms"] for r in righe])
         print(f"{pol}: e_rms medio {e.mean():.4f} N, sopra max {max(r['sopra'] for r in righe):.3f} N, "
               f"sotto max {max(r['sotto'] for r in righe):.3f} N, perdita di contatto max {max(r['perdita'] for r in righe):.1f} %", flush=True)
