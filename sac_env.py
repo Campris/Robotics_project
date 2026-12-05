@@ -38,7 +38,7 @@ F_ADD_MAX = 1.0                       # [N] F_add = 1 N * a_F, raccordata linear
 # ---- reward: scale e pesi
 R_E_SCALE = 0.1                       # [N]
 R_DFDT_SCALE = 5.0                    # [N/s]
-W_ERR, W_OVER, W_OSC, W_DA, W_LOSS = 1.0, 1.0, 0.1, 0.1, 10.0
+W_ERR, W_OVER, W_OSC, W_DA, W_LOSS = 1.0, 1.0, 0.1, 1.0, 10.0   # W_DA da 0.1 a 1 (4/12/2026): a 0.1 gli scatti costavano ~1 % e a 10 ms l'actor vibrava a 7-13 Hz
 F_LOSS = 1.0                          # [N] sotto questa forza vera il contatto e' perso
 
 

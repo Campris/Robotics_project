@@ -24,7 +24,7 @@ from sac import SAC
 from sac_env import AdmittanceEnv
 
 PAZIENTI = {"riposo min": (410.0, 620.0), "riposo medio": (485.0, 810.0), "riposo max": (560.0, 1000.0)}  # (k_ant, k_lat) [N/m]
-RITARDI = (2, 6, 10)            # passi da 1 ms: dentro il range del training (1-11)
+RITARDI = (2, 6, 10)            # passi da 1 ms: 10 e' fuori dal range del tentativo 3 (1-7): vedi confronto_attori.py
 SUSSULTI = (0, 1, 7, 9)         # 0: nessun sussulto nella finestra; 1, 7, 9: sussulti durante la scansione
 POLITICHE = ("ammettenza", "SAC")
 

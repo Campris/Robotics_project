@@ -151,10 +151,10 @@ def randomize_stiffness(tissue, rng, k_range=K_TISSUE_RANGE):
 # --------------------------------------------------------------------------
 K_ANT_RANGE = (410.0 , 560.0)    # [N/m] addome anteriore (linea alba e retto), a riposo
 K_LAT_RANGE = (620.0 , 1000.0)   # [N/m] addome laterale (obliqui), a riposo
-K_CONTRACTED_RANGE = (1600.0, 2200.0)    # [N/m] addome laterale (obliqui), contratti (non usato per randomization)
+K_CONTRACTED_RANGE = (1600.0, 2200.0)    # [N/m] addome laterale (obliqui), contratti (usato con probabilita' P_CONTRACTED)
 Y_ANT, Y_LAT = 0.08, 0.12             # [m] |y| fino a Y_ANT anteriore, da Y_LAT laterale: IPOTESI anatomica (bordo
                                       #     del retto dell'addome), non una misura di rigidezza
-P_CONTRACTED = 0.0                    # probabilita' di un paziente con l'addome contratto (da decidere)
+P_CONTRACTED = 0.25                   # probabilita' di un paziente con l'addome contratto (tentativo 3, 4/12/2026: con 0 l'actor oscillava sui contratti)
 
 
 @dataclass

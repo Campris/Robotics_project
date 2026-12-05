@@ -1,0 +1,145 @@
+# Registro dei training del SAC
+
+Un tentativo per sezione: cosa e' cambiato, perche', dove stanno i file, come e' andata.
+I pesi stanno in `out_sac/`, che non e' in git: ogni tentativo chiuso va copiato in una sua cartella.
+
+---
+
+## Tentativo 1 — 700 000 passi (3 dicembre 2026)
+
+**Impostazioni**
+- V_CONTACT 4 cm/s, passo dell'actor 10 ms (100 Hz), finestra di 50 errori (0.5 s)
+- pesi della reward: W_ERR 1, W_OVER 1, W_OSC 0.1, **W_DA 0.1**, W_LOSS 10
+- ritardo estratto a ogni episodio: lettura 0.3-1 ms + attuazione **1-10 ms** = **1.3-11 ms**
+- `python train_sac.py --steps 700000` (circa 2 h 10 min, 258 episodi)
+
+**File**: `out_sac/v4_700k_rit11_wda01/` (pesi `sac_ammettenza_v4.pt`, log, uscita del training, confronto)
+
+**Risultati** (`confronto_sac.py`, 36 episodi: 3 pazienti x ritardi 2/6/10 ms x 4 casi di sussulti)
+- e_rms medio: ammettenza 0.0670 N, SAC 0.0393 N (-41 %); SAC meglio in 36/36
+- sopra massimo: 0.553 -> 0.267 N
+
+**Problema trovato** (analisi del 4 dicembre, sul "sotto" massimo)
+- Senza sussulti, a 10 ms, il picco sotto del SAC peggiora (+92 %, +28 %, +48 % sui tre pazienti).
+- Quasi tutto viene dagli ultimi 0.3 s dell'episodio (26.7-27.0 s): la riga dura 25.9 s, la sonda si ferma
+  in fondo e il SAC, contrastando il picco di fine riga con F_add, rimbalza. Contando solo la scansione
+  (fino a 25.5 s) il SAC vince il picco sotto in 35 casi su 36; perde solo riposo max, 10 ms, senza sussulti
+  (0.080 contro 0.071 N).
+- Il difetto vero: il SAC aggiunge una piccola vibrazione a 7-13 Hz che cresce col ritardo. Parte veloce
+  dell'errore (sopra ~10 Hz): ammettenza ~1.5 mN a tutti i ritardi; SAC 2.7 / 3.7 / 7.2 mN a 2 / 6 / 10 ms.
+- Perche': l'actor vede la forza con ~20 ms di ritardo (10 del sensore + ~5 della media su 10 ms + ~5 del
+  raccordo dell'azione); a 12 Hz e' un quarto di periodo, la correzione arriva a segno cambiato.
+  Gli scatti dell'azione costavano pochissimo: con W_DA 0.1 circa l'1.5 % del costo dell'errore anche
+  quando l'actor vibra. E 10 ms stava sul bordo del range di training (1.3-11 ms).
+
+---
+
+## Tentativo 2 — 700 000 passi (4 dicembre 2026)
+
+**Due cambiamenti rispetto al tentativo 1, nient'altro:**
+1. **W_DA da 0.1 a 1.0** (`sac_env.py`, riga 41): gli scatti dell'azione da un passo all'altro costano
+   10 volte di piu'. Con l'actor tranquillo valgono ~2 % del costo dell'errore, quando vibra ~15 %.
+   W_OSC resta 0.1 (il suo costo e' quasi tutto respiro e sussulti, che l'actor non puo' togliere).
+2. **Ritardo di attuazione da 1-10 a 1-14 ms** (`ft_sensor.py`, `randomize_delay`): ritardo totale
+   1.3-15 ms, cosi' 10 ms sta dentro il range e non sul bordo. Ogni valore da 2 a 14 ms esce ~7-8 %
+   delle volte (1 e 15 ms raramente, per l'arrotondamento).
+
+**Comando**: `python train_sac.py --steps 700000` (uscita in `out_sac/train_v4.out`)
+
+**File**: `out_sac/v4_700k_rit15_wda1/` (pesi, log, uscita del training, `confronto.txt`, `confronto_sac.csv/png`,
+`analisi_picchi.txt`). Training: 2 h 6 min, 258 episodi, finito il 4/12 alle 20:35.
+
+**Cosa aspettarsi / cosa guardare**
+- I ritorni NON si confrontano con il tentativo 1: la reward e' cambiata. Si confrontano e_rms, sopra, sotto.
+- Con piu' ritardo nel training l'actor potrebbe diventare piu' prudente anche a 2 ms (nei training
+  vecchi a 21 ms la F_add faceva oscillare l'anello).
+- Il confronto: `python confronto_sac.py` (pesi nuovi);
+  quelli del tentativo 1: `python confronto_sac.py --pesi out_sac/v4_700k_rit11_wda01/sac_ammettenza_v4.pt --out out_sac/vecchio`.
+- Da guardare: il picco sotto a 10 ms, la vibrazione 7-13 Hz, e se il -41 % di e_rms regge.
+
+**Nota**: la verifica del livello 6 (`studio_sac/verifica.py`, riga 241) controlla ancora W_DA = 0.1.
+
+**Risultati** (stessi 36 episodi del tentativo 1, azione deterministica)
+
+| | ammettenza | tentativo 1 | tentativo 2 |
+|---|---|---|---|
+| e_rms medio | 0.0670 N | 0.0393 N (-41.4 %) | 0.0394 N (-41.3 %) |
+| episodi vinti (e_rms) | | 36/36 | 36/36 |
+| sopra massimo | 0.553 N | 0.267 N | **0.216 N** |
+| sotto massimo | 1.244 N | 1.175 N | **1.044 N** |
+| e_rms a 2 / 6 / 10 ms | 0.0666 / 0.0670 / 0.0675 | 0.0398 / 0.0394 / 0.0386 | 0.0384 / 0.0391 / 0.0406 |
+| e_rms senza sussulti / seme 1 / seme 7 / seme 9 | 0.0333 / 0.0601 / 0.1334 / 0.0413 | 0.0179 / 0.0220 / 0.0972 / 0.0200 | 0.0205 / 0.0251 / 0.0890 / 0.0229 |
+| vibrazione (errore sopra ~10 Hz) a 2 / 6 / 10 ms | 1.4 / 1.5 / 1.6 mN | 2.7 / 3.7 / 7.2 mN | 2.3 / 2.9 / 5.0 mN |
+| picco sotto vinto, solo scansione (< 25.5 s) | | 35/36 | **36/36** |
+| picco sotto vinto, episodio intero | | 32/36 | 33/36 |
+
+Lettura:
+- Errore medio identico, ma distribuito diversamente: l'actor nuovo e' piu' prudente. Segue un po' meno
+  bene nei casi calmi (senza sussulti 0.0179 -> 0.0205 N) e a 10 ms (0.0386 -> 0.0406 N), meglio nel
+  sussulto grande (seme 7: da -27 % a -33 %) e a 2 ms.
+- I picchi migliorano: sopra massimo -19 %, sotto massimo -11 %; durante la scansione il SAC vince ora il
+  picco sotto in tutti i 36 casi.
+- La vibrazione cala (-15 / -22 / -30 % a 2 / 6 / 10 ms) ma a 10 ms resta ~3 volte quella dell'ammettenza.
+- NON risolto: il picco sotto di fine riga a 10 ms senza sussulti (episodio intero: 0.083 / 0.096 / 0.131 N
+  su riposo min / medio / max, contro 0.071 dell'ammettenza). I due cambiamenti non toccano la fine riga:
+  l'actor la vede solo negli ultimi ~100 passi su 2700 e l'episodio la taglia a meta'.
+  Prossimo tentativo possibile: EPISODE_S da 27 a ~29 s, cosi' la frenata in fondo alla riga sta tutta
+  dentro l'episodio.
+
+---
+
+## Tentativo 3 — 700 000 passi (4-5 dicembre 2026)
+
+Un primo t3 con il solo ritardo ridotto e' stato fermato dopo pochi minuti: il confronto fuori dal training
+(sotto) ha mostrato che il problema piu' grosso sono i pazienti contratti. Rilanciato con due cambiamenti
+rispetto al tentativo 2:
+1. **Ritardo di attuazione da 1-14 a 1-6 ms** (`ft_sensor.py`, `randomize_delay`), ritardo totale **1.3-7 ms**.
+   Non e' un esperimento: il prof ritiene che nel reale il ritardo sia piu' basso, 14 ms e' troppo.
+   Ogni valore da 2 a 6 ms esce ~16-21 % delle volte (7 ms ~3 %).
+2. **Pazienti contratti nel training**: `P_CONTRACTED` da 0 a **0.25** (`tissue.py`): un episodio su quattro
+   ha l'addome contratto, rigidezza uniforme estratta in `K_CONTRACTED_RANGE` = 1600-2200 N/m.
+
+W_DA resta 1. **File**: `out_sac/v4_700k_rit7_contr25/` (pesi, log, uscita). Training: 2 h 6 min, 258 episodi.
+Nota: con i contratti nel training, anche l'e_rms medio del registro non si confronta piu' con t1 e t2.
+
+---
+
+## Confronto fuori dal training (`confronto_attori.py`, 4 dicembre 2026)
+
+Episodi diversi da quelli di `confronto_sac.py`: 6 pazienti (riposo min/medio/max, dentro il training;
+**contratto 1600/1900/2200 N/m, fuori**: `K_CONTRACTED_RANGE` di `tissue.py`) x ritardi 2/4/6/10 ms x sussulti
+0/6/8/10 (semi mai usati prima) = 96 episodi per politica. Risultati in `out_sac/confronto_attori/`.
+
+**Ammettenza, t1, t2** (e_rms medio [N])
+
+| paziente | ammettenza | t1 | t2 |
+|---|---|---|---|
+| riposo min / medio / max | 0.047 | 0.021 | 0.024 |
+| contratto 1600 | 0.046 | 0.092 | 0.042 |
+| contratto 1900 | 0.046 | 0.365 | 0.237 |
+| contratto 2200 | 0.046 | 0.721 | 0.426 |
+
+- A riposo, anche con sussulti mai visti, entrambi vincono 48/48 (t1 -55 %, t2 -49 %).
+- Addome contratto: **l'actor fa oscillare l'anello**. Vibrazione (sopra ~10 Hz) fino a 0.44 N (t1) e 0.28 N (t2)
+  a 2200 N/m, contro 0.003 N dell'ammettenza; sopra massimo ~2 N. Peggiora col ritardo
+  (contratti, e_rms t2: 0.035 / 0.073 / 0.202 / 0.630 N a 2 / 4 / 6 / 10 ms). t1 vince 7/48, t2 21/48.
+- Lettura: l'actor ha imparato un guadagno adatto a 410-1000 N/m; su un tessuto 2-3 volte piu' rigido lo stesso
+  guadagno, piu' il ritardo, porta l'anello oltre il limite. W_DA = 1 (t2) aiuta ma non basta.
+- Leva principale da qui: mettere pazienti contratti nel training (`P_CONTRACTED` in `tissue.py`, oggi 0).
+
+**t3** (stessa griglia, `out_sac/confronto_attori/t3.csv`)
+
+| errore RMS medio [N] | ammettenza | t1 | t2 | t3 |
+|---|---|---|---|---|
+| ritardi 2-6 ms, tutti i 6 pazienti | 0.0463 | 0.1230 | 0.0635 | **0.0174** |
+| episodi vinti a 2-6 ms | | 43/72 | 57/72 | **72/72** |
+| ritardo 10 ms | 0.0468 | 0.4590 | 0.3277 | 0.0705 |
+| episodi vinti a 10 ms | | 12/24 | 12/24 | 8/24 |
+
+- Dentro il suo training t3 e' il migliore ovunque: a riposo -66/-67 %, contratti -46/-66 % rispetto all'ammettenza,
+  e batte anche t1 e t2 a riposo (0.0157 contro 0.0205 e 0.0238 N).
+- Fuori dal suo training (10 ms) cede: tutte le 16 sconfitte sono a 10 ms. Le azioni diventano un on-off
+  (scatti medi 1.03 contro 0.03 a 2-6 ms, F_add std 0.60 N), vibrazione 34 mN a riposo e 94 mN sui contratti.
+- Lezione: l'actor generalizza ai sussulti mai visti, ma NON a ritardi e rigidezze fuori dal training.
+  Il range del training deve coprire il ritardo reale (da misurare) con margine, e tutti i pazienti attesi.
+- Rappresentazione grafica: artifact https://claude.ai/artifact/CrzHEhbbhuDojrT1rpe9eP

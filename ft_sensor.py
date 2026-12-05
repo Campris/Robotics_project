@@ -102,7 +102,7 @@ class ATINanoSensor:
         return self.buf[0] - self.offset   #campione in testa alla coda meno la tara: 6 numeri nel frame del sensore; admittance_control li porta nel mondo e ne ricava F_meas
 
 
-def randomize_delay(sensor, rng, read_ms=(0.3, 1.0), act_ms=(1.0, 10.0)):
+def randomize_delay(sensor, rng, read_ms=(0.3, 1.0), act_ms=(1.0, 6.0)):
     """
     Domain randomization del ritardo, da chiamare a ogni reset di episodio del SAC.
 
@@ -110,7 +110,9 @@ def randomize_delay(sensor, rng, read_ms=(0.3, 1.0), act_ms=(1.0, 10.0)):
       read_ms [ms]  sensore -> controllore (Net F/T, rete UDP, PC): quasi trascurabile (286 us da specifica ATI)
       act_ms  [ms]  controllore -> coppia ai giunti (FCI del Panda, driver)
     In un anello chiuso a singolo percorso i due ritardi si sommano, quindi basta una sola coda.
-    Gli intervalli di default sono IPOTESI (coprono 1.3-11 ms; attuazione ridotta da 20 a 10 ms su indicazione del prof) da restringere dopo le misure in laboratorio.
+    Gli intervalli di default sono IPOTESI (coprono 1.3-7 ms) da restringere dopo le misure in laboratorio. Storia: attuazione 1-20 ms,
+    poi 1-10 su indicazione del prof (tentativo 1), 1-14 (tentativo 2, REGISTRO_TRAINING.md), 1-6 (tentativo 3: il prof
+    ritiene che nel reale il ritardo sia piu' basso).
 
     Restituisce un dict con i valori estratti (utile da loggare o da dare all'agente come info).
     """

@@ -95,7 +95,7 @@ def main():
     ap.add_argument("--pesi", default="out_sac/sac_ammettenza_v4.pt")
     ap.add_argument("--k-ant", type=float, default=485.0, help="rigidezza anteriore [N/m] (paziente medio a riposo)")
     ap.add_argument("--k-lat", type=float, default=810.0, help="rigidezza laterale [N/m]")
-    ap.add_argument("--delay", type=int, default=8, help="ritardo totale in passi da 1 ms (training: 1-11)")
+    ap.add_argument("--delay", type=int, default=8, help="ritardo totale in passi da 1 ms (training: 1-7)")
     ap.add_argument("--events-seed", type=int, default=7, help="seme dei sussulti (0: nessuno nella finestra; 1, 7, 9: si')")
     ap.add_argument("--viewer", action="store_true")
     ap.add_argument("--out", default="out_sac")
