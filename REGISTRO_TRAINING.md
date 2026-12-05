@@ -172,3 +172,42 @@ Grafici e tabella in `out_sac/confronto_pazienti_veri/`. Metriche solo sulla sca
 - Scelta dell'actor, una volta misurato il ritardo in laboratorio: fino a ~6 ms t3. Sopra, t2 NON e' un ripiego
   sicuro: a riposo va bene, ma sull'addome contratto fa oscillare l'anello (10 ms, 1900 N/m: 0.81 N contro 0.046
   dell'ammettenza). Meglio un nuovo training come t3, con il range di ritardo spostato sul valore misurato + margine.
+- Rappresentazione grafica: sezione "Prova finale: pazienti veri" nella stessa dashboard
+  (https://claude.ai/artifact/CrzHEhbbhuDojrT1rpe9eP); PNG in `out_sac/confronto_pazienti_veri/`.
+
+---
+
+## Ragionamenti dopo t3 e domande per il prof (5 dicembre 2026)
+
+**Cosa e' cambiato davvero in t3.** Solo due cose rispetto a t2: ritardo 1.3-15 -> 1.3-7 ms e 25 % di pazienti
+contratti. **W_DA e' rimasto 1.0** (`sac_env.py`, riga 41), come in t2; non e' mai stato portato a 1.25.
+I pesi della reward di t3 sono quindi gli stessi di t2: W_ERR 1, W_OVER 1, W_OSC 0.1, W_DA 1, W_LOSS 10.
+
+**Training piu' lungo?** In t3 il range delle rigidezze si e' allargato molto (da 410-1000 a 410-1000 + 1600-2200 N/m),
+quindi il compito e' piu' difficile e i 700 000 passi potrebbero non bastare. Pero' i log non lo mostrano:
+mediana di e_rms per sesti del training (azioni pescate a caso, quindi solo un indizio)
+
+| passi | riposo | contratti |
+|---|---|---|
+| 2-116k | 0.0222 N | 0.0391 N |
+| 118-232k | 0.0166 N | 0.0237 N |
+| 234-348k | 0.0186 N | 0.0311 N |
+| 351-464k | 0.0192 N | 0.0187 N |
+| 467-580k | 0.0183 N | 0.0226 N |
+| 583-699k | 0.0185 N | 0.0227 N |
+
+La curva e' piatta da circa 200-350k passi (anche in t1 e t2). Tutti i difetti trovati finora vengono da cio'
+che l'actor non ha visto (ritardi oltre il range), non da poco allenamento dentro il range.
+Per saperlo davvero: salvare i pesi ogni 100k passi e provarli con l'azione deterministica (oggi si salva solo la fine).
+
+**Proposta di prossimo training (t4)**, da decidere col prof:
+1. rigidezze: tutte quelle misurate in vivo, **240-2200 N/m senza buchi** (Remus 2024 rilassato/attivato, Tran 2016
+   riposo/Valsalva), al posto di riposo 410-1000 + contratti 1600-2200;
+2. ritardo: quello misurato in laboratorio + margine (se resta sotto ~6 ms, il range di t3 va gia' bene);
+3. durata: 1 milione di passi, con i pesi salvati ogni 100k per vedere dove smette di migliorare;
+4. 2-3 semi, per separare l'effetto delle impostazioni dalla fortuna del singolo training.
+
+**Domande per il prof**
+- Ha senso allenare piu' a lungo (es. 1M passi) con tutto il range di rigidezze misurato, 240-2200 N/m?
+- Qual e' il ritardo di attuazione reale del setup? Da li' dipende se t3 basta (fino a ~6 ms) o serve un t4.
+- Quali rigidezze aspettarsi davvero sui pazienti (riposo, muscoli attivati, contrazione volontaria)?
