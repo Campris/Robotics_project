@@ -36,6 +36,7 @@ def main():
     ap.add_argument("--gamma", type=float, default=0.99)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save-every", type=int, default=20_000)
+    ap.add_argument("--keep-every", type=int, default=100_000, help="copia dei pesi che resta (sac_<nome>_<k>k.pt), 0: nessuna")
     ap.add_argument("--out", default="out_sac")
     a = ap.parse_args()
     starts = a.learning_starts or (5_000 if a.env == "pendulum" else 10_000)
@@ -54,7 +55,7 @@ def main():
     
     log = open(out / f"log_{nome}.csv", "w", newline="")
     w = csv.writer(log)
-    w.writerow(["passo", "episodio", "ritorno", "e_rms", "alpha", "loss_q", "loss_pi", "k_ant", "k_lat", "contratto", "delay_steps", "v_contact", "secondi"])
+    w.writerow(["passo", "episodio", "ritorno", "e_rms", "alpha", "loss_q", "loss_pi", "k_ant", "k_lat", "contratto", "profilo", "delay_steps", "v_contact", "secondi"])
 
     o, info = env.reset(seed=a.seed)
     ep, ret, e2, t0 = 0, 0.0, [], time.time()
@@ -76,7 +77,7 @@ def main():
         if term or trunc:
             e_rms = float(np.sqrt(np.mean(e2))) if e2 else float("nan")
             w.writerow([t + 1, ep, f"{ret:.2f}", f"{e_rms:.4f}", f"{agent.alpha:.4f}", f"{loss_q:.4f}",
-                        f"{loss_pi:.4f}", info.get("k_ant", ""), info.get("k_lat", ""), info.get("contratto", ""),
+                        f"{loss_pi:.4f}", info.get("k_ant", ""), info.get("k_lat", ""), info.get("contratto", ""), info.get("profilo", ""),
                         info.get("delay_steps", ""), info.get("v_contact", ""),
                         f"{time.time() - t0:.0f}"])
             log.flush()
@@ -87,6 +88,8 @@ def main():
             ep, ret, e2 = ep + 1, 0.0, []
         if (t + 1) % a.save_every == 0:
             agent.save(out / f"sac_{nome}.pt")
+        if a.keep_every and (t + 1) % a.keep_every == 0:     # i pesi intermedi restano: si vede dove smette di migliorare
+            agent.save(out / f"sac_{nome}_{(t + 1) // 1000}k.pt")
     agent.save(out / f"sac_{nome}.pt")
     log.close()
 

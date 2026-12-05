@@ -235,3 +235,33 @@ Aggiunta come politica `amm08` in `confronto_attori.py` e `confronto_pazienti_ve
   con la raffica di sussulti (seme 10) a 4 e 6 ms: 318 e 249 mN contro 197 e 200 mN.
 - A 10 ms sull'addome contratto 2200 N/m B x0.8 oscilla (275 mN di errore: e' il "muro" del livello 7); la nominale no.
 - Le baseline restano piatte col ritardo fino a 9 ms: tutta la sensibilita' al ritardo e' dell'actor.
+
+---
+
+## Tentativo 4 — 1 000 000 passi × 3 semi (5 dicembre 2026)
+
+Il training "definitivo" proposto sopra. **Un solo cambiamento di impostazioni rispetto a t3: i pazienti.**
+1. **Tutti i pazienti misurati in vivo, 240-2200 N/m**: `randomize_profile` (`tissue.py`, tabella `PROFILI`) pesca
+   a ogni episodio uno di quattro profili con la stessa probabilita', poi k_ant e k_lat nei suoi intervalli.
+   Solo coppie anteriore/laterale misurate sullo stesso addome (niente pazienti inventati):
+
+   | profilo | anteriore [N/m] | laterale [N/m] | fonte |
+   |---|---|---|---|
+   | riposo | 410-560 | 620-1000 | Tran 2016, Frontiers 2024 (come t1-t3) |
+   | rilassato | 240-340 | 250-260 | Remus 2024, tratto iniziale (R1-R3 / R4-R5) |
+   | attivato | 1390-1430 | 1080-1360 | Remus 2024, muscoli attivati (A1-A3 / A4-A5) |
+   | contratto | 1600-2200, uniforme | = anteriore | Tran 2016, Valsalva (come t3) |
+
+   I buchi rimasti (1000-1080 e 1430-1600 N/m) stanno fra due profili: t3 ha mostrato che una rigidezza circondata
+   dal training si generalizza. Rispetto a t3 i tessuti rigidi passano dal 25 % al 50 % degli episodi.
+   `randomize_patient` e `P_CONTRACTED` restano nel file (servono alla guida e a rifare t3), ma l'ambiente non li usa piu'.
+2. Ritardo **invariato**, 1.3-7 ms, W_DA 1, reward e osservazione come t3: se t4 va diversamente, e' merito dei pazienti.
+3. **1 000 000 passi**, pesi intermedi ogni 100 000 (`train_sac.py --keep-every`, file `sac_ammettenza_v4_<k>k.pt`),
+   per vedere dove smette di migliorare. Nel registro del training c'e' la colonna `profilo` (0-3; -1 = fissato a mano).
+4. **3 semi** (0, 1, 2) in parallelo, per separare l'effetto delle impostazioni dalla fortuna del singolo training.
+
+**Comando** (uno per seme): `python train_sac.py --steps 1000000 --seed S --out out_sac/v4_1M_rit7_profili_sS`
+(~90 passi/s, circa 3 ore). t3 resta in `out_sac/sac_ammettenza_v4.pt`: nessuna sovrascrittura.
+
+**Nota sui test**: i pazienti di `confronto_pazienti_veri.py` (Remus 2024) ora stanno **dentro** il training di t4
+(tranne "attivato laterale", 1080 N/m anche davanti): per t4 quel confronto misura la prestazione, non la generalizzazione.

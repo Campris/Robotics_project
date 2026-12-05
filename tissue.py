@@ -183,8 +183,30 @@ def randomize_patient(tissue, rng, p_contracted=P_CONTRACTED):
 
         tissue.stiff = StiffnessMap(float(rng.uniform(*K_ANT_RANGE)), float(rng.uniform(*K_LAT_RANGE)))
 
-        return dict(contratto=0, k_ant=tissue.stiff.k_ant, k_lat=tissue.stiff.k_lat)  
-   
+        return dict(contratto=0, k_ant=tissue.stiff.k_ant, k_lat=tissue.stiff.k_lat)
+
+
+# Tentativo 4 (5/12/2026): tutti i pazienti misurati in vivo, 240-2200 N/m. Solo coppie anteriore/laterale misurate
+# sullo stesso addome; i buchi rimasti (1000-1080, 1430-1600 N/m) stanno fra due profili, e t3 ha mostrato che li copre.
+PROFILI = (  # (nome, K anteriore [N/m], K laterale [N/m] o None = uguale all'anteriore, fonte)
+    ("riposo", K_ANT_RANGE, K_LAT_RANGE, "Tran 2016, Frontiers 2024"),
+    ("rilassato", (240.0, 340.0), (250.0, 260.0), "Remus 2024, rilassato, tratto iniziale: R1-R3 / R4-R5"),
+    ("attivato", (1390.0, 1430.0), (1080.0, 1360.0), "Remus 2024, muscoli attivati: A1-A3 / A4-A5"),
+    ("contratto", K_CONTRACTED_RANGE, None, "Tran 2016, Valsalva: rigidezza uniforme"),
+)
+
+
+def randomize_profile(tissue, rng, profili=PROFILI):
+    """Un profilo misurato a caso (stessa probabilita'), poi k_ant e k_lat dentro i suoi intervalli.
+    Consuma sempre tre numeri (profilo, k_ant, k_lat), anche quando k_lat non serve: gli episodi restano confrontabili."""
+    i = int(rng.integers(len(profili)))
+    _, ka_r, kl_r, _ = profili[i]
+    u_ant, u_lat = rng.uniform(size=2)
+    k_ant = float(ka_r[0] + (ka_r[1] - ka_r[0]) * u_ant)
+    k_lat = k_ant if kl_r is None else float(kl_r[0] + (kl_r[1] - kl_r[0]) * u_lat)
+    tissue.stiff = StiffnessMap(k_ant, k_lat)
+    return dict(contratto=int(kl_r is None), profilo=i, k_ant=k_ant, k_lat=k_lat)
+
 # --------------------------------------------------------------------------
 # Tessuto + contatto Hunt-Crossley
 # --------------------------------------------------------------------------

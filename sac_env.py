@@ -19,7 +19,7 @@ from gymnasium import spaces
 
 from admittance_control import AdmittanceParams, AdmittanceSim
 from ft_sensor import randomize_delay
-from tissue import P_CONTRACTED, StiffnessMap, randomize_gaussian_events, randomize_patient
+from tissue import StiffnessMap, randomize_gaussian_events, randomize_profile
 
 # ===================================================================== LIVELLO 3: le costanti
 V_CONTACT = 0.04  # m/s, velocita' di contatto proviamo con 4 cm/s
@@ -70,14 +70,14 @@ class AdmittanceEnv(gym.Env):
         info = dict(v_contact=p.V_CONTACT) #info e' un dizionario con la velocita di contatto
         
         sim = AdmittanceSim(p, seed=int(rng.integers(2**31)))
-        info.update(randomize_patient(sim.tissue, rng, P_CONTRACTED))
+        info.update(randomize_profile(sim.tissue, rng))   # t4: uno dei 4 profili misurati (fino a t3: randomize_patient)
         info.update(randomize_delay(sim.ft, rng))
         ev_rng = np.random.default_rng(opt["events_seed"]) if "events_seed" in opt else rng
         sim.tissue.events, ev = randomize_gaussian_events(ev_rng, t_end=250.0 if serp else 60.0) #la serpentina dura ~170 s
         info.update(ev)
         if "k_ant" in opt:                          # paziente fissato a mano (valutazione e verifiche)
             sim.tissue.stiff = StiffnessMap(float(opt["k_ant"]), float(opt["k_lat"]))
-            info.update(contratto=int(opt["k_ant"] == opt["k_lat"]), k_ant=float(opt["k_ant"]), k_lat=float(opt["k_lat"]))
+            info.update(contratto=int(opt["k_ant"] == opt["k_lat"]), profilo=-1, k_ant=float(opt["k_ant"]), k_lat=float(opt["k_lat"]))
         if "delay_steps" in opt:     #delay fissato a mano (valutazione e verifiche)
             sim.ft.set_delay(opt["delay_steps"])
             info["delay_steps"] = int(opt["delay_steps"])
