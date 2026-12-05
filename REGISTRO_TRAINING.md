@@ -238,7 +238,7 @@ Aggiunta come politica `amm08` in `confronto_attori.py` e `confronto_pazienti_ve
 
 ---
 
-## Tentativo 4 — 1 000 000 passi × 3 semi (5 dicembre 2026)
+## Tentativo 4 — 1 000 000 passi (5 dicembre 2026)
 
 Il training "definitivo" proposto sopra. **Un solo cambiamento di impostazioni rispetto a t3: i pazienti.**
 1. **Tutti i pazienti misurati in vivo, 240-2200 N/m**: `randomize_profile` (`tissue.py`, tabella `PROFILI`) pesca
@@ -258,9 +258,10 @@ Il training "definitivo" proposto sopra. **Un solo cambiamento di impostazioni r
 2. Ritardo **invariato**, 1.3-7 ms, W_DA 1, reward e osservazione come t3: se t4 va diversamente, e' merito dei pazienti.
 3. **1 000 000 passi**, pesi intermedi ogni 100 000 (`train_sac.py --keep-every`, file `sac_ammettenza_v4_<k>k.pt`),
    per vedere dove smette di migliorare. Nel registro del training c'e' la colonna `profilo` (0-3; -1 = fissato a mano).
-4. **3 semi** (0, 1, 2) in parallelo, per separare l'effetto delle impostazioni dalla fortuna del singolo training.
+4. **Un seme solo** (0), come t1-t3: partiti tre semi in parallelo, i semi 1 e 2 sono stati fermati dopo pochi minuti
+   per scelta. Quindi la fortuna del singolo training resta non separata dall'effetto delle impostazioni.
 
-**Comando** (uno per seme): `python train_sac.py --steps 1000000 --seed S --out out_sac/v4_1M_rit7_profili_sS`
+**Comando**: `python train_sac.py --steps 1000000 --seed 0 --out out_sac/v4_1M_rit7_profili_s0`
 (~90 passi/s, circa 3 ore). t3 resta in `out_sac/sac_ammettenza_v4.pt`: nessuna sovrascrittura.
 
 **Nota sui test**: i pazienti di `confronto_pazienti_veri.py` (Remus 2024) ora stanno **dentro** il training di t4
