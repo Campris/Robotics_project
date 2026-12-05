@@ -16,6 +16,7 @@ Sussulti (tempi dall'inizio dell'episodio, che parte a 5.66 s di simulazione, do
     e uno a 23.9 s; 30 quattro medi (5-7 mm a 7.1, 13.2, 22.4, 25.4 s).
     Mai usati in confronto_sac.py (1, 7, 9) ne' in confronto_attori.py (6, 8, 10).
 Griglia: 5 pazienti x 9 ritardi x 4 sussulti = 180 episodi per politica, azione deterministica.
+Due ammettenze di riferimento: B nominale (azione 0, 0) e B x0.8 (azione costante -1, 0: il miglior B costante del livello 7).
 """
 import argparse
 import csv
@@ -39,8 +40,8 @@ PAZIENTI = {                                   # (k_ant, k_lat) [N/m], regioni d
 }
 RITARDI = tuple(range(1, 10))                  # [ms]
 SUSSULTI = (0, 15, 17, 30)
-COLORI = {"ammettenza": "#8a8a8a", "t1": "#257de0", "t2": "#f47230", "t3": "#00b894"}
-NOMI = {"ammettenza": "ammettenza sola", "t1": "t1 (ritardo 1.3-11 ms)", "t2": "t2 (1.3-15 ms)", "t3": "t3 (1.3-7 ms, + contratti)"}
+COLORI = {"ammettenza": "#8a8a8a", "amm08": "#4d4d4d", "t1": "#257de0", "t2": "#f47230", "t3": "#00b894"}
+NOMI = {"ammettenza": "ammettenza (B nominale)", "amm08": "ammettenza B x0.8", "t1": "t1 (ritardo 1.3-11 ms)", "t2": "t2 (1.3-15 ms)", "t3": "t3 (1.3-7 ms, + contratti)"}
 T3_RITARDO = (1.3, 7.0)                        # [ms] range di ritardo del training di t3
 CASO_TRACCIA = ("attivato", 5, 15)             # paziente, ritardo, sussulti per il grafico della forza
 
@@ -85,7 +86,7 @@ def grafico_ritardo(dati, path):
             a.axvspan(*T3_RITARDO, color="#00b894", alpha=0.07, lw=0)
             for pol in POLITICHE:
                 y = [media(dati, pol, paz, d, chiave) for d in RITARDI]
-                a.plot(RITARDI, y, color=COLORI[pol], lw=2, marker="o", ms=4,
+                a.plot(RITARDI, y, color=COLORI[pol], lw=2, marker="o", ms=4, ls="--" if pol == "amm08" else "-",
                        label=NOMI[pol], zorder=3 if pol == "t3" else 2)
             a.set_yscale("log")
             a.grid(True, which="major", color="#e6e6e6", lw=0.8); a.set_axisbelow(True)
@@ -98,7 +99,7 @@ def grafico_ritardo(dati, path):
             a.set_xticks(RITARDI)
     ax[0, 0].text(1.4, ax[0, 0].get_ylim()[1], "training t3", color="#00806a", fontsize=8.5, va="top")
     h, l = ax[0, 0].get_legend_handles_labels()
-    fig.legend(h, l, loc="upper center", ncol=4, frameon=False, fontsize=10, bbox_to_anchor=(0.5, 1.0))
+    fig.legend(h, l, loc="upper center", ncol=5, frameon=False, fontsize=10, bbox_to_anchor=(0.5, 1.0))
     fig.suptitle("Pazienti con rigidezze misurate in vivo (Remus et al. 2024), fuori dal training di tutti gli actor. "
                  "Media su 4 casi di sussulti mai visti; solo scansione (< 25.5 s)", y=0.935, fontsize=10, color="#444")
     fig.tight_layout(rect=(0, 0, 1, 0.9))
@@ -111,10 +112,10 @@ def grafico_riepilogo(dati, path):
     fig, ax = plt.subplots(1, 2, figsize=(13, 4.6))
     for a, (titolo, paz) in zip(ax, [("muscoli rilassati (240-340 N/m)", [p for p in PAZIENTI if p.startswith("rilassato")]),
                                      ("muscoli attivati (1080-1430 N/m)", [p for p in PAZIENTI if p.startswith("attivato")])]):
-        w = 0.2
+        w = 0.84 / len(POLITICHE)
         for k, pol in enumerate(POLITICHE):
             v = [np.mean([media(dati, pol, p, d, "e_rms_scan") for p in paz for d in ds]) for _, ds in gruppi]
-            x = np.arange(len(gruppi)) + (k - 1.5) * w
+            x = np.arange(len(gruppi)) + (k - (len(POLITICHE) - 1) / 2) * w
             a.bar(x, [vi * 1000 for vi in v], w * 0.9, color=COLORI[pol], label=NOMI[pol])
             for xi, vi in zip(x, v):
                 a.text(xi, vi * 1000 + 0.6, f"{vi*1000:.0f}", ha="center", fontsize=8.5, color="#333")
@@ -123,13 +124,13 @@ def grafico_riepilogo(dati, path):
         a.grid(True, axis="y", color="#e6e6e6"); a.set_axisbelow(True)
         for s in ("top", "right"): a.spines[s].set_visible(False)
     h, l = ax[0].get_legend_handles_labels()
-    fig.legend(h, l, loc="upper center", ncol=4, frameon=False, fontsize=10)
+    fig.legend(h, l, loc="upper center", ncol=5, frameon=False, fontsize=10)
     fig.tight_layout(rect=(0, 0, 1, 0.92)); fig.savefig(path, dpi=150); plt.close(fig)
 
 
 def grafico_forza(out, path):
     paz, d, ev = CASO_TRACCIA
-    fig, ax = plt.subplots(len(POLITICHE), 1, figsize=(12, 8), sharex=True, sharey=True)
+    fig, ax = plt.subplots(len(POLITICHE), 1, figsize=(12, 9.5), sharex=True, sharey=True)
     for a, pol in zip(ax, POLITICHE):
         fn = np.load(out / f"{pol}.npz")[f"{paz}|{d}|{ev}"]
         t = np.arange(len(fn)) * 0.01
@@ -156,7 +157,7 @@ def tabella(dati, path):
             ref = media(dati, "ammettenza", paz, d, "e_rms_scan")
             righe.append(f"{paz:18s} {d} ms  amm {ref:.4f}  " + "  ".join(
                 f"{pol} {media(dati, pol, paz, d, 'e_rms_scan'):.4f} ({100 * (media(dati, pol, paz, d, 'e_rms_scan') / ref - 1):+4.0f} %)"
-                for pol in ("t1", "t2", "t3")))
+                for pol in ("amm08", "t1", "t2", "t3")))
     Path(path).write_text("errore RMS medio (scansione) su 4 sussulti, e differenza rispetto all'ammettenza\n" + "\n".join(righe) + "\n")
     print("\n".join(righe))
 

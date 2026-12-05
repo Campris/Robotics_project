@@ -211,3 +211,27 @@ Per saperlo davvero: salvare i pesi ogni 100k passi e provarli con l'azione dete
 - Ha senso allenare piu' a lungo (es. 1M passi) con tutto il range di rigidezze misurato, 240-2200 N/m?
 - Qual e' il ritardo di attuazione reale del setup? Da li' dipende se t3 basta (fino a ~6 ms) o serve un t4.
 - Quali rigidezze aspettarsi davvero sui pazienti (riposo, muscoli attivati, contrazione volontaria)?
+
+---
+
+## Baseline B x0.8 (5 dicembre 2026)
+
+Fino a qui "ammettenza" voleva dire la **nominale**: azione (0, 0), B_d = B_nom = 2 sqrt(M_d K_HAT) = 12.25 Ns/m,
+smorzamento critico (zeta = 1) rispetto a K_HAT = 750 N/m. Il livello 7 della guida pero' indica come avversario vero
+il **miglior B costante, B x0.8** (azione costante (-1, 0), B_d = 9.80 Ns/m): "il SAC vale qualcosa solo se batte B x0.8".
+Aggiunta come politica `amm08` in `confronto_attori.py` e `confronto_pazienti_veri.py` (classe `AzioneCostante`).
+
+| errore RMS medio | B nominale | B x0.8 | t3 | t3 batte B x0.8 |
+|---|---|---|---|---|
+| pazienti veri, 1-6 ms | 48.1 mN | 39.0 mN | **15.8 mN** | 120/120 |
+| pazienti veri, 7 ms | 48.3 mN | 39.1 mN | **19.1 mN** | 20/20 |
+| pazienti veri, 8-9 ms | 48.3 mN | 39.2 mN | 38.2 mN | 26/40 |
+| confronto_attori, 2-6 ms (riposo + contratti) | 46.3 mN | 37.6 mN | **17.4 mN** | 72/72 |
+| confronto_attori, 10 ms | 46.8 mN | 77.6 mN | 70.5 mN | 7/24 |
+
+- B x0.8 toglie il 19 % dell'errore alla nominale; t3 ne toglie il 60 % a B x0.8 fino a 7 ms: **il SAC batte anche il
+  miglior B costante**, in tutti i 212 episodi sotto i 7 ms.
+- Picco sopra: t3 meglio di B x0.8 in 70 episodi su 72 (scansione, 2-6 ms). Le due eccezioni sono contratto 2200 N/m
+  con la raffica di sussulti (seme 10) a 4 e 6 ms: 318 e 249 mN contro 197 e 200 mN.
+- A 10 ms sull'addome contratto 2200 N/m B x0.8 oscilla (275 mN di errore: e' il "muro" del livello 7); la nominale no.
+- Le baseline restano piatte col ritardo fino a 9 ms: tutta la sensibilita' al ritardo e' dell'actor.

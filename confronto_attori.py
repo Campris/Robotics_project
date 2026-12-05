@@ -1,5 +1,5 @@
 """
-Confronto finale: ammettenza sola e i tre actor allenati, su episodi DIVERSI da quelli di confronto_sac.py,
+Confronto finale: ammettenza sola (B nominale e B x0.8) e i tre actor allenati, su episodi DIVERSI da quelli di confronto_sac.py,
 anche fuori dai range del training.
     python confronto_attori.py                              # tutte le politiche che mancano in --out
     python confronto_attori.py --politiche t3               # solo una (le altre restano quelle gia' salvate)
@@ -27,8 +27,10 @@ from prova_sac import gioca
 from sac import SAC
 from sac_env import AdmittanceEnv
 
+B08 = "B x0.8"      # azione costante (-1, 0): B_d = 0.8 B_nom, F_add = 0. La baseline del livello 7: il miglior B costante
 POLITICHE = {
-    "ammettenza": None,
+    "ammettenza": None,                                          # azione (0, 0): B_d = B_nom, l'ammettenza nominale
+    "amm08": B08,
     "t1": "out_sac/v4_700k_rit11_wda01/sac_ammettenza_v4.pt",   # ritardo 1.3-11 ms, W_DA 0.1
     "t2": "out_sac/v4_700k_rit15_wda1/sac_ammettenza_v4.pt",    # ritardo 1.3-15 ms, W_DA 1
     "t3": "out_sac/v4_700k_rit7_contr25/sac_ammettenza_v4.pt",  # ritardo 1.3-7 ms, W_DA 1, 25 % pazienti contratti
@@ -41,13 +43,21 @@ CUT = 25.5          # [s] fine della parte "scansione" (la riga dura 25.9 s)
 F_LOSS = 1.0        # [N] sotto questa forza vera il contatto e' perso (come in sac_env.py)
 
 
+class AzioneCostante:
+    """Fa le veci dell'actor per la baseline B x0.8: sempre la stessa azione (-1, 0)."""
+    def act(self, o, deterministic=True):
+        return np.array([-1.0, 0.0], dtype=np.float32)
+
+
 def episodio(args):
     """args = (politica, nome del paziente, k_ant, k_lat, ritardo [ms], seme dei sussulti): una riga di metriche e la forza vera."""
     pol, paz, k_ant, k_lat, d, ev = args
     torch.set_num_threads(1)
     env = AdmittanceEnv()
     agent = None
-    if POLITICHE[pol] is not None:
+    if POLITICHE[pol] == B08:
+        agent = AzioneCostante()
+    elif POLITICHE[pol] is not None:
         agent = SAC(env.observation_space.shape[0], env.action_space.shape[0], env.action_space.low, env.action_space.high)
         agent.load(POLITICHE[pol])
     r = gioca(env, dict(k_ant=k_ant, k_lat=k_lat, delay_steps=d, events_seed=ev), agent)
@@ -78,7 +88,7 @@ def main():
         if (out / f"{pol}.csv").exists() and not a.rifai:
             print(f"{pol}: gia' fatto ({out / f'{pol}.csv'})")
             continue
-        if POLITICHE[pol] is not None and not Path(POLITICHE[pol]).exists():
+        if POLITICHE[pol] not in (None, B08) and not Path(POLITICHE[pol]).exists():
             print(f"{pol}: mancano i pesi {POLITICHE[pol]}, salto")
             continue
         lavori = [(pol, p, *PAZIENTI[p], d, ev) for p, d, ev in itertools.product(PAZIENTI, RITARDI, SUSSULTI)]
