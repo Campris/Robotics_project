@@ -3,6 +3,7 @@ Prova dell'actor allenato: lo STESSO episodio giocato due volte, senza SAC e con
     python prova_sac.py                      # solo grafico e numeri (veloce)
     python prova_sac.py --viewer             # in piu' la finestra MuJoCo: prima senza SAC, poi con SAC (27 s l'una)
     python prova_sac.py --delay 10 --events-seed 1 --k-ant 410 --k-lat 620     # un altro episodio
+    python prova_sac.py --serpentina --viewer --delay 4    # la serpentina intera di run_admittance.py (~170 s l'una)
 
 senza SAC  azione (0, 0) a ogni passo: B_d = B_nom, F_add = 0 -> e' l'ammettenza di prima, invariata
 con SAC    l'actor allenato, azione al centro della nuvola (deterministic=True): B_d e F_add cambiano ogni 10 ms
@@ -19,6 +20,7 @@ import torch
 
 import panda_scene as ps
 from sac import SAC
+from admittance_control import AdmittanceParams, LineTrajectory
 from sac_env import AdmittanceEnv
 
 
@@ -98,14 +100,18 @@ def main():
     ap.add_argument("--delay", type=int, default=8, help="ritardo totale in passi da 1 ms (training: 1-7)")
     ap.add_argument("--events-seed", type=int, default=7, help="seme dei sussulti (0: nessuno nella finestra; 1, 7, 9: si')")
     ap.add_argument("--viewer", action="store_true")
+    ap.add_argument("--serpentina", action="store_true", help="tutta la serpentina (7 righe) al posto della diagonale")
     ap.add_argument("--out", default="out_sac")
     a = ap.parse_args()
     torch.set_num_threads(1)
 
-    env = AdmittanceEnv()
+    if a.serpentina:     # durata del percorso a serpentina + 3 s di margine (il clock si ferma se cala la forza)
+        env = AdmittanceEnv(episode_s=LineTrajectory(AdmittanceParams()).T + 3.0)
+    else:
+        env = AdmittanceEnv()
     agent = SAC(env.observation_space.shape[0], env.action_space.shape[0], env.action_space.low, env.action_space.high)
     agent.load(a.pesi)
-    opzioni = dict(k_ant=a.k_ant, k_lat=a.k_lat, delay_steps=a.delay, events_seed=a.events_seed)
+    opzioni = dict(k_ant=a.k_ant, k_lat=a.k_lat, delay_steps=a.delay, events_seed=a.events_seed, serpentina=a.serpentina)
 
     print("senza SAC ...", flush=True)
     senza = gioca(env, opzioni, None, a.viewer)
@@ -122,8 +128,10 @@ def main():
           f"F_add fra {con['F_add'].min():+.2f} e {con['F_add'].max():+.2f} N")
 
     out = Path(a.out); out.mkdir(exist_ok=True)
-    path = out / f"prova_sac_k{a.k_ant:.0f}-{a.k_lat:.0f}_d{a.delay}_ev{a.events_seed}.png"
-    grafico(senza, con, f"K {a.k_ant:.0f}/{a.k_lat:.0f} N/m, ritardo {a.delay} ms, sussulti seme {a.events_seed}", path)
+    serp = "_serpentina" if a.serpentina else ""
+    path = out / f"prova_sac_k{a.k_ant:.0f}-{a.k_lat:.0f}_d{a.delay}_ev{a.events_seed}{serp}.png"
+    grafico(senza, con, f"K {a.k_ant:.0f}/{a.k_lat:.0f} N/m, ritardo {a.delay} ms, sussulti seme {a.events_seed}"
+            + (", serpentina" if a.serpentina else ""), path)
     print(f"grafico: {path}")
 
 

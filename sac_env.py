@@ -56,13 +56,16 @@ class AdmittanceEnv(gym.Env):
     # ================================================================= LIVELLO 4: l'inizio di un episodio
     def reset(self, seed=None, options=None):
         """Nuovo paziente (rigidezza, ritardo, sussulti), discesa e attesa finche' parte la scansione.
-        Restituisce (osservazione, info). options puo' fissare a mano k_ant e k_lat, delay_steps, events_seed."""
+        Restituisce (osservazione, info). options puo' fissare a mano k_ant e k_lat, delay_steps, events_seed;
+        serpentina=True gioca la serpentina intera di AdmittanceParams al posto della diagonale (solo prova_sac.py)."""
         super().reset(seed=seed) #prendo il reset da la superclasse gym.Env, che gestisce il seed
         opt = options or {} #se options e' None, opt e' un dizionario vuoto
         rng = self.np_random #rng e' il generatore di numeri casuali dell'ambiente gym
         p = AdmittanceParams() #creo un oggetto AdmittanceParams
-        p.SCAN_PATTERN = "line" #pattern di scansione e' lineare
-        p.SCAN_START, p.SCAN_END = SCAN_LINE #inizio e fine della scansione sono definiti da SCAN_LINE
+        serp = bool(opt.get("serpentina", False)) #True: serpentina intera (prova del robot), False: diagonale (training)
+        if not serp:
+            p.SCAN_PATTERN = "line" #pattern di scansione e' lineare
+            p.SCAN_START, p.SCAN_END = SCAN_LINE #inizio e fine della scansione sono definiti da SCAN_LINE
         p.V_CONTACT = self.v_contact #velocita' di contatto e' quella
         info = dict(v_contact=p.V_CONTACT) #info e' un dizionario con la velocita di contatto
         
@@ -70,7 +73,7 @@ class AdmittanceEnv(gym.Env):
         info.update(randomize_patient(sim.tissue, rng, P_CONTRACTED))
         info.update(randomize_delay(sim.ft, rng))
         ev_rng = np.random.default_rng(opt["events_seed"]) if "events_seed" in opt else rng
-        sim.tissue.events, ev = randomize_gaussian_events(ev_rng, t_end=60.0)
+        sim.tissue.events, ev = randomize_gaussian_events(ev_rng, t_end=250.0 if serp else 60.0) #la serpentina dura ~170 s
         info.update(ev)
         if "k_ant" in opt:                          # paziente fissato a mano (valutazione e verifiche)
             sim.tissue.stiff = StiffnessMap(float(opt["k_ant"]), float(opt["k_lat"]))
