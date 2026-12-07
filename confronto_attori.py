@@ -1,5 +1,5 @@
 """
-Confronto finale: ammettenza sola (B nominale e B x0.8) e i tre actor allenati, su episodi DIVERSI da quelli di confronto_sac.py,
+Confronto finale: ammettenza sola (B nominale e B x0.8) e gli actor allenati, su episodi DIVERSI da quelli di confronto_sac.py,
 anche fuori dai range del training.
     python confronto_attori.py                              # tutte le politiche che mancano in --out
     python confronto_attori.py --politiche t3               # solo una (le altre restano quelle gia' salvate)
@@ -7,8 +7,8 @@ anche fuori dai range del training.
 
 Griglia: 6 pazienti x 4 ritardi x 4 casi di sussulti = 96 episodi per politica.
     pazienti   riposo min / medio / max (dentro il training: K_ANT_RANGE, K_LAT_RANGE di tissue.py)
-               contratto 1600 / 1900 / 2200 N/m (K_CONTRACTED_RANGE di tissue.py: FUORI dal training di t1 e t2, dentro t3)
-    ritardi    2, 4, 6 ms (dentro il training di tutti e tre) e 10 ms (fuori dal tentativo 3, 1.3-7 ms)
+               contratto 1600 / 1900 / 2200 N/m (K_CONTRACTED_RANGE di tissue.py: FUORI dal training di t1 e t2, dentro t3 e t4)
+    ritardi    2, 4, 6 ms (dentro il training di tutti) e 10 ms (fuori da t3 e t4, 1.3-7 ms)
     sussulti   0: nessuno nella scansione; 6, 8, 10: semi mai usati in confronto_sac.py
                (6: tre sussulti medi; 8: uno solo da ~15 mm; 10: raffica di sussulti piccoli)
 Stesso seme e stesse options per tutte le politiche: cambia solo chi sceglie l'azione (deterministic=True).
@@ -34,6 +34,8 @@ POLITICHE = {
     "t1": "out_sac/v4_700k_rit11_wda01/sac_ammettenza_v4.pt",   # ritardo 1.3-11 ms, W_DA 0.1
     "t2": "out_sac/v4_700k_rit15_wda1/sac_ammettenza_v4.pt",    # ritardo 1.3-15 ms, W_DA 1
     "t3": "out_sac/v4_700k_rit7_contr25/sac_ammettenza_v4.pt",  # ritardo 1.3-7 ms, W_DA 1, 25 % pazienti contratti
+    "t4": "out_sac/v4_1M_rit7_profili_s0/sac_ammettenza_v4.pt",  # come t3, ma 4 profili misurati 240-2200 N/m, 1M passi
+    "t5": "out_sac/v5_1M_esame_s0/sac_ammettenza_v4.pt",     # come t4, ma eventi d'esame addominale e rigidezza che cambia; costo compresso, Huber, entropia -3
 }
 PAZIENTI = {"riposo min": (410.0, 620.0), "riposo medio": (485.0, 810.0), "riposo max": (560.0, 1000.0),
             "contratto 1600": (1600.0, 1600.0), "contratto 1900": (1900.0, 1900.0), "contratto 2200": (2200.0, 2200.0)}
@@ -49,24 +51,34 @@ class AzioneCostante:
         return np.array([-1.0, 0.0], dtype=np.float32)
 
 
+def agente(pol, env):
+    """Chi sceglie l'azione: None = ammettenza nominale (azione 0, 0), AzioneCostante = B x0.8, altrimenti l'actor."""
+    if POLITICHE[pol] == B08:
+        return AzioneCostante()
+    if POLITICHE[pol] is None:
+        return None
+    agent = SAC(env.observation_space.shape[0], env.action_space.shape[0], env.action_space.low, env.action_space.high)
+    agent.load(POLITICHE[pol])
+    return agent
+
+
 def episodio(args):
     """args = (politica, nome del paziente, k_ant, k_lat, ritardo [ms], seme dei sussulti): una riga di metriche e la forza vera."""
     pol, paz, k_ant, k_lat, d, ev = args
     torch.set_num_threads(1)
     env = AdmittanceEnv()
-    agent = None
-    if POLITICHE[pol] == B08:
-        agent = AzioneCostante()
-    elif POLITICHE[pol] is not None:
-        agent = SAC(env.observation_space.shape[0], env.action_space.shape[0], env.action_space.low, env.action_space.high)
-        agent.load(POLITICHE[pol])
-    r = gioca(env, dict(k_ant=k_ant, k_lat=k_lat, delay_steps=d, events_seed=ev), agent)
+    r = gioca(env, dict(k_ant=k_ant, k_lat=k_lat, delay_steps=d, events_seed=ev), agente(pol, env))
+    return metriche(r, dict(politica=pol, paziente=paz, ritardo=d, sussulti=ev))
+
+
+def metriche(r, chiavi):
+    """Da un episodio di gioca(): la riga di metriche (chiavi + numeri) e la forza vera ogni 10 ms."""
     e = r["F_DES"] - r["fn"]
     m = r["t"] < CUT
     lp = np.convolve(e, np.ones(100) / 100, mode="same")           # media mobile su 0.1 s
     hp = (e - lp)[100:-100]                                          # quello che resta: sopra ~10 Hz
     da = np.sqrt(np.diff(r["aB"]) ** 2 + np.diff(r["aF"]) ** 2)
-    riga = dict(politica=pol, paziente=paz, ritardo=d, sussulti=ev,
+    riga = dict(**chiavi,
                 e_rms=float(np.sqrt(np.mean(e ** 2))), e_rms_scan=float(np.sqrt(np.mean(e[m] ** 2))),
                 sopra=float(-e.min()), sotto=float(e.max()), sopra_scan=float(-e[m].min()), sotto_scan=float(e[m].max()),
                 vibrazione=float(hp.std()), entro_01=r["entro_01"], perdita=float(100 * np.mean(r["fn"] < F_LOSS)),

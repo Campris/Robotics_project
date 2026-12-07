@@ -19,7 +19,7 @@ from gymnasium import spaces
 
 from admittance_control import AdmittanceParams, AdmittanceSim
 from ft_sensor import randomize_delay
-from tissue import StiffnessMap, randomize_gaussian_events, randomize_profile
+from tissue import StiffnessMap, randomize_esame, randomize_gaussian_events, randomize_profile
 
 # ===================================================================== LIVELLO 3: le costanti
 V_CONTACT = 0.04  # m/s, velocita' di contatto proviamo con 4 cm/s
@@ -40,6 +40,8 @@ R_E_SCALE = 0.1                       # [N]
 R_DFDT_SCALE = 5.0                    # [N/s]
 W_ERR, W_OVER, W_OSC, W_DA, W_LOSS = 1.0, 1.0, 0.1, 1.0, 10.0   # W_DA da 0.1 a 1 (4/12/2026): a 0.1 gli scatti costavano ~1 % e a 10 ms l'actor vibrava a 7-13 Hz
 F_LOSS = 1.0                          # [N] sotto questa forza vera il contatto e' perso
+C_COST = 20.0                         # t5 (6/12/2026): costo del passo compresso, C*log(1+costo/C). Sotto ~5 quasi uguale,
+                                      # un picco da 33000 (tosse+singhiozzo+irrigidimento) vale ~150: la critica non diverge piu'
 
 
 class AdmittanceEnv(gym.Env):
@@ -56,7 +58,7 @@ class AdmittanceEnv(gym.Env):
     # ================================================================= LIVELLO 4: l'inizio di un episodio
     def reset(self, seed=None, options=None):
         """Nuovo paziente (rigidezza, ritardo, sussulti), discesa e attesa finche' parte la scansione.
-        Restituisce (osservazione, info). options puo' fissare a mano k_ant e k_lat, delay_steps, events_seed;
+        Restituisce (osservazione, info). options puo' fissare a mano k_ant e k_lat, delay_steps, events_seed (sussulti di t1-t4), esame_seed (eventi di t5), scenario;
         serpentina=True gioca la serpentina intera di AdmittanceParams al posto della diagonale (solo prova_sac.py)."""
         super().reset(seed=seed) #prendo il reset da la superclasse gym.Env, che gestisce il seed
         opt = options or {} #se options e' None, opt e' un dizionario vuoto
@@ -72,16 +74,22 @@ class AdmittanceEnv(gym.Env):
         sim = AdmittanceSim(p, seed=int(rng.integers(2**31)))
         info.update(randomize_profile(sim.tissue, rng))   # t4: uno dei 4 profili misurati (fino a t3: randomize_patient)
         info.update(randomize_delay(sim.ft, rng))
-        ev_rng = np.random.default_rng(opt["events_seed"]) if "events_seed" in opt else rng
-        sim.tissue.events, ev = randomize_gaussian_events(ev_rng, t_end=250.0 if serp else 60.0) #la serpentina dura ~170 s
-        info.update(ev)
         if "k_ant" in opt:                          # paziente fissato a mano (valutazione e verifiche)
             sim.tissue.stiff = StiffnessMap(float(opt["k_ant"]), float(opt["k_lat"]))
             info.update(contratto=int(opt["k_ant"] == opt["k_lat"]), profilo=-1, k_ant=float(opt["k_ant"]), k_lat=float(opt["k_lat"]))
         if "delay_steps" in opt:     #delay fissato a mano (valutazione e verifiche)
             sim.ft.set_delay(opt["delay_steps"])
             info["delay_steps"] = int(opt["delay_steps"])
-            
+        if "events_seed" in opt or serp:   # confronti di t1-t4 e serpentina: i sussulti del training di t1-t4, riproducibili
+            ev_rng = np.random.default_rng(opt["events_seed"]) if "events_seed" in opt else rng
+            sim.tissue.events, ev = randomize_gaussian_events(ev_rng, t_end=250.0 if serp else 60.0) #la serpentina dura ~170 s
+        else:                              # training (t5) o esame_seed: eventi di un'ecografia addominale, rigidezza che cambia
+            ev = randomize_esame(sim.tissue, np.random.default_rng(opt["esame_seed"]) if "esame_seed" in opt else rng,
+                                 famiglie=opt.get("esame_famiglie"))   # esame_famiglie: un evento alla volta (confronto_finale.py)
+        info.update(ev)
+        if "scenario" in opt:        # prove fuori dal training (confronto_eventi.py): una funzione sim -> None che cambia
+            opt["scenario"](sim)     # rigidezza, respiro ed eventi; il training non la passa mai
+
         while sim.traj.clock == 0.0 and sim.data.time < 15.0:   #controllo che la scansione parta entro 15 secondi, altrimenti errore
             sim.step()
         if sim.traj.clock == 0.0:
@@ -146,6 +154,6 @@ class AdmittanceEnv(gym.Env):
         c_loss = float(np.mean(fn < F_LOSS)) #costo per perdita di contatto (forza vera sotto F_LOSS)
         
         cost = W_ERR * c_err + W_OVER * c_over + W_OSC * c_osc + W_DA * c_da + W_LOSS * c_loss #costo totale pesato
-        terms = dict(c_err=c_err, c_over=c_over, c_osc=c_osc, c_da=c_da, c_loss=c_loss,
+        terms = dict(c_err=c_err, c_over=c_over, c_osc=c_osc, c_da=c_da, c_loss=c_loss, cost=cost,
                      e_rms=float(np.sqrt(np.mean(e ** 2))))
-        return -cost, terms
+        return -C_COST * np.log1p(cost / C_COST), terms   #compresso: i picchi degli eventi non schiacciano il resto

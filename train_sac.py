@@ -34,6 +34,8 @@ def main():
     ap.add_argument("--learning-starts", type=int, default=None, help="default: 5000 pendulum, 10000 ammettenza")
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--gamma", type=float, default=0.99)
+    ap.add_argument("--target-entropy", type=float, default=None, help="entropia target di alpha; default -act_dim (-2). t5: -3")
+    ap.add_argument("--critic-loss", choices=("mse", "huber"), default="mse", help="loss della critica; t5: huber")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save-every", type=int, default=20_000)
     ap.add_argument("--keep-every", type=int, default=100_000, help="copia dei pesi che resta (sac_<nome>_<k>k.pt), 0: nessuna")
@@ -49,13 +51,13 @@ def main():
     env, nome = make_env(a.env)
     print(f"training {nome}: pesi in {out / f'sac_{nome}.pt'}, registro in {out / f'log_{nome}.csv'}", flush=True)
     obs_dim, act_dim = env.observation_space.shape[0], env.action_space.shape[0]
-    agent = SAC(obs_dim, act_dim, env.action_space.low, env.action_space.high, gamma=a.gamma)
+    agent = SAC(obs_dim, act_dim, env.action_space.low, env.action_space.high, gamma=a.gamma, target_entropy=a.target_entropy, critic_loss=a.critic_loss)
     buf = ReplayBuffer(obs_dim, act_dim, size=min(1_000_000, a.steps))
     env.action_space.seed(a.seed)
     
     log = open(out / f"log_{nome}.csv", "w", newline="")
     w = csv.writer(log)
-    w.writerow(["passo", "episodio", "ritorno", "e_rms", "alpha", "loss_q", "loss_pi", "k_ant", "k_lat", "contratto", "profilo", "delay_steps", "v_contact", "secondi"])
+    w.writerow(["passo", "episodio", "ritorno", "e_rms", "alpha", "loss_q", "loss_pi", "k_ant", "k_lat", "contratto", "profilo", "delay_steps", "v_contact", "eventi", "secondi"])
 
     o, info = env.reset(seed=a.seed)
     ep, ret, e2, t0 = 0, 0.0, [], time.time()
@@ -78,7 +80,7 @@ def main():
             e_rms = float(np.sqrt(np.mean(e2))) if e2 else float("nan")
             w.writerow([t + 1, ep, f"{ret:.2f}", f"{e_rms:.4f}", f"{agent.alpha:.4f}", f"{loss_q:.4f}",
                         f"{loss_pi:.4f}", info.get("k_ant", ""), info.get("k_lat", ""), info.get("contratto", ""), info.get("profilo", ""),
-                        info.get("delay_steps", ""), info.get("v_contact", ""),
+                        info.get("delay_steps", ""), info.get("v_contact", ""), info.get("eventi", ""),
                         f"{time.time() - t0:.0f}"])
             log.flush()
             print(f"passo {t + 1:7d}  ep {ep:4d}  ritorno {ret:10.1f}  e_rms {e_rms:.3f}  alpha {agent.alpha:.3f}  "

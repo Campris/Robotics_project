@@ -98,7 +98,7 @@ class Actor(nn.Module):
 # ===================================================================== LIVELLO 11: l'agente
 class SAC:
     def __init__(self, obs_dim, act_dim, act_low, act_high, gamma=0.99, rho=0.005,
-                 lr_q=1e-3, lr_pi=3e-4, lr_alpha=1e-3, hidden=256):
+                 lr_q=1e-3, lr_pi=3e-4, lr_alpha=1e-3, hidden=256, target_entropy=None, critic_loss="mse"):
         
         self.actor = Actor(obs_dim, act_dim, act_low, act_high, hidden) #Genera l'attore (policy) con le dimensioni dell'osservazione, dell'azione, i limiti dell'azione e il numero di neuroni nascosti
         self.q1 = QNet(obs_dim, act_dim, hidden) #Genera il primo critic (Q1) con le dimensioni dell'osservazione, dell'azione e il numero di neuroni nascosti
@@ -113,8 +113,9 @@ class SAC:
         self.pi_opt = torch.optim.Adam(self.actor.parameters(), lr=lr_pi) #ottimizzatore per l'attore (policy) con il learning rate lr_pi
         self.log_alpha = torch.zeros(1, requires_grad=True) #parametro logaritmico della temperatura alpha, inizializzato a zero e con il gradiente abilitato per l'ottimizzazione
         self.a_opt = torch.optim.Adam([self.log_alpha], lr=lr_alpha) #ottimizzatore per il parametro logaritmico della temperatura alpha con il learning rate lr_alpha
-        self.target_entropy = -float(act_dim) #entropia target desiderata per la politica, calcolata come il negativo della dimensione dell'azione
+        self.target_entropy = -float(act_dim) if target_entropy is None else float(target_entropy) #entropia target: di default -act_dim; t5 (6/12/2026) -3, perche' con gli esami la politica non arriva a -2 e alpha saliva senza fermarsi
         self.gamma, self.rho = gamma, rho #fattore di sconto per il calcolo del valore futuro e fattore di aggiornamento soft per le reti target
+        self.loss_q_fn = F.smooth_l1_loss if critic_loss == "huber" else F.mse_loss #t5 (6/12/2026): Huber, quadratica sotto 1 e lineare sopra, perche' i passi enormi degli eventi non dominino la critica
         
         
 
@@ -137,7 +138,7 @@ class SAC:
             y = r + self.gamma * (1.0 - d) * v_next  #calcola il target di aggiornamento per il critic utilizzando la ricompensa, il fattore di sconto gamma, il flag di fine episodio e il valore target calcolato in precedenza
 
 
-        loss = F.mse_loss(self.q1(o, a), y) + F.mse_loss(self.q2(o, a), y) #Loss function error quadratico medio tra le stime dei critic Q1 e Q2 e il target y, sommando le due perdite per ottenere la perdita totale del critic
+        loss = self.loss_q_fn(self.q1(o, a), y) + self.loss_q_fn(self.q2(o, a), y) #Loss function error quadratico medio tra le stime dei critic Q1 e Q2 e il target y, sommando le due perdite per ottenere la perdita totale del critic
         self.q_opt.zero_grad() #azzera i gradienti accumulati negli ottimizzatori dei critic Q1 e Q2 prima del backpropagation
         loss.backward() #calcola i gradienti della perdita totale del critic rispetto ai parametri dei critic Q1 e Q2 utilizzando il backpropagation
         self.q_opt.step() #faccio uno step di ottimizzazione per aggiornare i parametri dei critic Q1 e Q2 in base ai gradienti calcolati

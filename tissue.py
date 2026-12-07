@@ -166,7 +166,7 @@ class StiffnessMap:
     y_ant: float = Y_ANT
     y_lat: float = Y_LAT
    
-    def __call__(self,x,y):
+    def __call__(self, x, y, t=None):    # t: Tissue lo passa sempre; qui non serve (rigidezza costante nel tempo)
         s = min_jerk((abs(y) - self.y_ant) / (self.y_lat - self.y_ant))  # s = 0 -> y = y_ant, s = 1 -> y = y_lat
         return float(self.k_ant + (self.k_lat - self.k_ant) * s)  # k(y) = k_ant + (k_lat - k_ant) * s, raccordo min-jerk
     
@@ -206,6 +206,138 @@ def randomize_profile(tissue, rng, profili=PROFILI):
     k_lat = k_ant if kl_r is None else float(kl_r[0] + (kl_r[1] - kl_r[0]) * u_lat)
     tissue.stiff = StiffnessMap(k_ant, k_lat)
     return dict(contratto=int(kl_r is None), profilo=i, k_ant=k_ant, k_lat=k_lat)
+
+# --------------------------------------------------------------------------
+# Tentativo 5 (6/12/2026): l'esame addominale. Eventi che capitano durante un'ecografia, tutti randomizzati
+# (quali, quando, quanto), e rigidezza che cambia DURANTE l'episodio. Fonti in REGISTRO_TRAINING.md; dove non c'e'
+# una misura gli intervalli sono larghi attorno alla stima.
+# --------------------------------------------------------------------------
+K_MAX = 2200.0          # [N/m] rigidezza massima misurata sull'addome (Tran 2016, Valsalva): l'irrigidimento non la supera
+
+
+@dataclass
+class Periodico:
+    """Impulsi gaussiani uguali ogni `periodo` s fra t0 e t1 (battito, singhiozzo): un solo oggetto al posto di decine."""
+    t0: float
+    t1: float
+    periodo: float
+    sigma: float
+    amplitude: float
+
+    def value(self, t):
+        if t < self.t0 - 4 * self.sigma or t > self.t1 + 4 * self.sigma:
+            return 0.0
+        n = np.clip(np.round((t - self.t0) / self.periodo), 0, np.floor((self.t1 - self.t0) / self.periodo))
+        return self.amplitude * np.exp(-0.5 * ((t - self.t0 - n * self.periodo) / self.sigma) ** 2)   # impulso piu' vicino
+
+
+class Apnee:
+    """s(t) del respiro: quello di `base` (un Breathing), tranne nelle apnee comandate ("inspiri e trattenga"):
+    ogni apnea (t0, s_max, t_su, t_fermo, t_giu) sale min-jerk fino a s_max, resta ferma, poi torna al respiro."""
+    def __init__(self, base, apnee):
+        self.base, self.apnee = base, apnee
+
+    def __call__(self, t):
+        s = self.base.s(t)
+        for t0, s_max, su, fermo, giu in self.apnee:
+            u = t - t0
+            if 0.0 <= u < su:
+                return s + (s_max - s) * min_jerk(u / su)
+            if su <= u < su + fermo:
+                return s_max
+            if su + fermo <= u < su + fermo + giu:
+                return s_max + (s - s_max) * min_jerk((u - su - fermo) / giu)
+        return s
+
+
+class Irrigidimento:
+    """Il paziente contrae l'addome: nelle finestre (t0, durata, fattore, rampa) la rigidezza di `base` va a
+    fattore x base (al massimo K_MAX) con rampe min-jerk, poi torna."""
+    def __init__(self, base, finestre):
+        self.base, self.finestre = base, finestre
+
+    def __call__(self, x, y, t=None):
+        k0 = self.base(x, y, t)
+        for t0, d, f, r in self.finestre:
+            s = min(min_jerk((t - t0) / r), min_jerk((t0 + d - t) / r))
+            if s > 0.0:
+                return float(k0 + (min(f * k0, max(k0, K_MAX)) - k0) * s)
+        return k0
+
+
+P_CALMO = 0.3           # episodi "tranquilli": respiro e sussulti come t1-t4 (perche' l'actor non peggiori sul calmo, come t4)
+FAMIGLIE = {            # probabilita' che una famiglia compaia in un episodio non tranquillo (almeno una compare sempre)
+    "sussulti": 0.5, "tosse": 0.4, "singhiozzo": 0.2, "battito": 0.4, "si sposta": 0.3,
+    "si ritrae": 0.3, "trasalimento": 0.15, "apnea": 0.35, "irrigidimento": 0.35,
+}
+
+
+def randomize_esame(tissue, rng, t_inizio=7.0, t_fine=32.0, t_end=60.0, famiglie=None):
+    """
+    Eventi di un'ecografia addominale, da chiamare a ogni reset DOPO aver scelto il paziente (avvolge tissue.stiff).
+    Gli eventi cadono fra t_inizio e t_fine [s di simulazione]: la scansione della diagonale va da ~5.7 a ~32.7 s.
+    Intervalli (misura -> scelta):
+      respiro       4-12 mm a 12-20 al minuto (Shafiq 2014)          -> parete 3-12 mm, periodo 2.5-6 s
+      apnea         oltre 26 mm in respiro forzato (Jourdan 2021)    -> 10-26 mm, su 1-3 s, ferma 3-10 s, giu' 1-3 s
+      battito       0.2-0.5 mm a 1-1.34 Hz (Shafiq 2014)             -> 0.2-0.8 mm a 0.8-1.7 Hz
+      tosse         parete fino a ~10 mm nei due versi (Jourdan 2022) -> 1-2 raffiche di 1-4 colpi, +-3-10 mm, sigma 0.04-0.15 s
+      singhiozzo    4-60 al minuto (StatPearls)                       -> 2-6 mm, sigma 0.03-0.08 s, ogni 1-15 s per 5-20 s
+      sussulti      come t1-t4 ma dei due segni
+      si sposta     (stima) 1-2 gradini di +-2-10 mm in 0.2-0.8 s
+      si ritrae     (stima) -5..-15 mm, sigma 0.1-0.35 s
+      trasalimento  (stima) +8..+20 mm, sigma 0.06-0.15 s
+      irrigidimento contratto 1600-2200 N/m (Tran 2016)               -> 1-2 volte rigidezza x2-4 (max 2200) per 2-8 s,
+                    rampe 0.2-0.6 s, parete verso l'interno 0-4 mm
+    Restituisce un dict per il registro: eventi = famiglie presenti separate da "+", "calmo" se tranquillo.
+    famiglie (solo prove, il training non la passa): lista delle famiglie da mettere per forza, [] = solo respiro.
+    """
+    u = lambda a, b: float(rng.uniform(a, b))
+    if famiglie is not None:                 # prova di un evento alla volta (confronto_finale.py)
+        scelte = list(famiglie)
+    else:
+        if rng.uniform() < P_CALMO:
+            tissue.events, ev = randomize_gaussian_events(rng, t_end=t_end)
+            return dict(eventi="calmo", **ev)
+        scelte = [f for f, p in FAMIGLIE.items() if rng.uniform() < p]
+        if not scelte:
+            scelte = [list(FAMIGLIE)[int(rng.integers(len(FAMIGLIE)))]]
+    t = lambda: u(t_inizio, t_fine)
+    ev = []
+    amp = u(0.003, 0.012)
+    respiro = Breathing(period=u(2.5, 6.0), amp_abdomen=amp, amp_chest=amp * 0.0015 / 0.0055)
+    if "sussulti" in scelte:
+        for e in randomize_gaussian_events(rng, t_end=t_end)[0]:
+            ev.append(Event(e.t0, e.duration, e.amplitude * (1 if rng.uniform() < 0.5 else -1), "gauss"))
+    if "tosse" in scelte:
+        for _ in range(int(rng.integers(1, 3))):
+            t0, segno, A, sg = t(), (1 if rng.uniform() < 0.5 else -1), u(0.003, 0.010), u(0.04, 0.15)
+            for i in range(int(rng.integers(1, 5))):
+                ev.append(Event(t0, sg, segno * A * u(0.7, 1.0), "gauss"))
+                t0 += u(0.35, 0.8)
+    if "singhiozzo" in scelte:
+        t0 = t()
+        ev.append(Periodico(t0, t0 + u(5.0, 20.0), u(1.0, 15.0), u(0.03, 0.08), u(0.002, 0.006)))
+    if "battito" in scelte:
+        ev.append(Periodico(0.0, t_end, 1.0 / u(0.8, 1.7), 0.06, u(0.0002, 0.0008)))
+    if "si sposta" in scelte:
+        for _ in range(int(rng.integers(1, 3))):
+            ev.append(Event(t(), u(0.2, 0.8), (1 if rng.uniform() < 0.5 else -1) * u(0.002, 0.010), "step"))
+    if "si ritrae" in scelte:
+        ev.append(Event(t(), u(0.10, 0.35), -u(0.005, 0.015), "gauss"))
+    if "trasalimento" in scelte:
+        ev.append(Event(t(), u(0.06, 0.15), u(0.008, 0.020), "gauss"))
+    if "apnea" in scelte:
+        respiro.fn = Apnee(Breathing(period=respiro.period, amp_abdomen=amp, amp_chest=respiro.amp_chest),
+                           [(u(t_inizio, t_fine - 8.0), u(0.010, 0.026) / amp, u(1.0, 3.0), u(3.0, 10.0), u(1.0, 3.0))])
+    if "irrigidimento" in scelte:
+        finestre = []
+        for _ in range(int(rng.integers(1, 3))):
+            t0, d = t(), u(2.0, 8.0)
+            finestre.append((t0, d, u(2.0, 4.0), u(0.2, 0.6)))
+            ev.append(Event(t0 - 0.3, d + 0.6, -u(0.0, 0.004), "bump"))
+        tissue.stiff = Irrigidimento(tissue.stiff, finestre)
+    tissue.events, tissue.breathing = ev, respiro
+    return dict(eventi="+".join(scelte), n_events=len(ev))
 
 # --------------------------------------------------------------------------
 # Tessuto + contatto Hunt-Crossley
@@ -280,7 +412,7 @@ class Tissue:
         d = self.eps * np.logaddexp(0.0, delta_raw / self.eps)    # come max(0, delta_raw) ma senza spigolo (eps = 0.1 mm) ossia ln(1 + exp(delta_raw / eps)) * eps
         dd = sigmoid(delta_raw / self.eps) * ddelta_raw          # velocita' che conta solo a contatto (fuori = 0) nb: derivata di softplus = sigmoid(delta_raw / eps)
 
-        k_eq = self.stiff(x,y) if self.stiff is not None else self.k_eq      # rigidezza vera del tessuto (uniforme)
+        k_eq = self.stiff(x, y, t) if self.stiff is not None else self.k_eq  # rigidezza vera sotto la punta, adesso
         k = k_eq / (self.n * self.delta_ref ** (self.n - 1.0))  # k di Hunt-Crossley: a delta_ref la pendenza dF/d(delta) vale k_eq
         damping_factor = max(0.0, 1.0 + 1.5 * self.alpha * dd)   # >1 entra, <1 esce; mai <0 (niente forza che tira)
         fn = k * d**self.n * damping_factor                      # Hunt-Crossley: modulo della forza [N]
