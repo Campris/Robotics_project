@@ -49,8 +49,8 @@ from tissue import Breathing, Event, StiffnessMap, min_jerk, randomize_gaussian_
 RITARDI = (2, 4, 6)                  # [ms]
 K_MAX = 2200.0                       # [N/m] rigidezza massima misurata (Tran 2016, Valsalva)
 PAZIENTI = {"rilassato": (290.0, 255.0), "riposo": (485.0, 810.0), "attivato": (1410.0, 1220.0), "contratto": (1900.0, 1900.0)}
-NOMI_POL = {"ammettenza": "B nominale", "amm08": "B x0.8", "t1": "t1", "t2": "t2", "t3": "t3", "t4": "t4"}
-COLORI = {"ammettenza": "#8a8a8a", "amm08": "#4d4d4d", "t1": "#257de0", "t2": "#f47230", "t3": "#00b894", "t4": "#8e44ad"}
+NOMI_POL = {"ammettenza": "B nominale", "amm08": "B x0.8", "t1": "t1", "t2": "t2", "t3": "t3", "t4": "t4", "t5": "t5"}
+COLORI = {"ammettenza": "#8a8a8a", "amm08": "#4d4d4d", "t1": "#257de0", "t2": "#f47230", "t3": "#00b894", "t4": "#8e44ad", "t5": "#f2a600"}
 
 
 class Apnee:
@@ -124,9 +124,8 @@ def durata():
     return LineTrajectory(AdmittanceParams()).T + 3.0
 
 
-def episodio(args):
-    pol, paz, sc, d = args
-    torch.set_num_threads(1)
+def scenario_di(paz, sc):
+    """La funzione sim -> None che prepara paziente e scenario (options["scenario"] di sac_env), e il registro della rigidezza."""
     eventi, sussulti, apnee, irrigidisce = SCENARI[sc]
     reg = {}
 
@@ -143,6 +142,13 @@ def episodio(args):
         if apnee:
             sim.tissue.breathing = Breathing(fn=Apnee())
 
+    return scenario, reg
+
+
+def episodio(args):
+    pol, paz, sc, d = args
+    torch.set_num_threads(1)
+    scenario, reg = scenario_di(paz, sc)
     env = AdmittanceEnv(episode_s=durata())
     r = gioca(env, dict(delay_steps=d, serpentina=True, scenario=scenario), agente(pol, env))
     riga, fn10 = metriche(r, dict(politica=pol, paziente=paz, scenario=sc, ritardo=d))

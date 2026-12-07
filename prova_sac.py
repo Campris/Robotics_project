@@ -1,16 +1,20 @@
 """
 Prova dell'actor allenato: lo STESSO episodio giocato due volte, senza SAC e con SAC, e il confronto.
-    python prova_sac.py                      # solo grafico e numeri (veloce)
-    python prova_sac.py --viewer             # in piu' la finestra MuJoCo: prima senza SAC, poi con SAC (27 s l'una)
-    python prova_sac.py --delay 10 --events-seed 1 --k-ant 410 --k-lat 620     # un altro episodio
-    python prova_sac.py --serpentina --viewer --delay 4    # la serpentina intera di run_admittance.py (~170 s l'una)
-    python prova_sac.py --serpentina --viewer --durata 40  # solo i primi 40 s di scansione (prova veloce)
+Di default l'actor e' t5, il definitivo (out_sac/v5_1M_esame_s0/sac_ammettenza_v4.pt).
+    python prova_sac.py                                  # solo grafico e numeri (veloce, senza finestra)
+    python prova_sac.py --viewer                         # in piu' la finestra MuJoCo: prima senza SAC, poi con SAC
+    python prova_sac.py --viewer --evento tosse          # un evento d'esame sulla diagonale (come confronto_finale.py)
+    python prova_sac.py --viewer --evento irrigidimento --paziente contratto --delay 6
+    python prova_sac.py --viewer --serpentina --scenario "esame realistico" --durata 40   # serpentina, primi 40 s
+    python prova_sac.py --viewer --attore t4 --evento tosse                               # un altro actor
+    python prova_sac.py --delay 6 --events-seed 1 --k-ant 410 --k-lat 620                # i sussulti di t1-t4
 
 senza SAC  azione (0, 0) a ogni passo: B_d = B_nom, F_add = 0 -> e' l'ammettenza di prima, invariata
 con SAC    l'actor allenato, azione al centro della nuvola (deterministic=True): B_d e F_add cambiano ogni 10 ms
-Stesso seme e stesse options -> stesso paziente, stesso ritardo, stessi sussulti, stesso rumore del sensore:
+Stesso seme e stesse options -> stesso paziente, stesso ritardo, stessi eventi, stesso rumore del sensore:
 l'unica differenza fra le due corse e' chi sceglie l'azione.
-Metriche sulla forza VERA del tessuto durante la scansione (i 27 s dell'episodio).
+Nella finestra la punta della sonda e' verde se la forza vera e' entro 1 N da 5 N, gialla altrimenti.
+Metriche sulla forza VERA del tessuto durante la scansione.
 """
 import argparse
 import time
@@ -93,19 +97,41 @@ def grafico(senza, con, titolo, path):
     fig.tight_layout(); fig.savefig(path, dpi=110); plt.close(fig)
 
 
+T5 = "out_sac/v5_1M_esame_s0/sac_ammettenza_v4.pt"
+
+
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--pesi", default="out_sac/sac_ammettenza_v4.pt")
+    import confronto_finale as cf          # import qui dentro: quei moduli importano a loro volta prova_sac
+    import confronto_scansione as cs
+    from confronto_attori import POLITICHE
+    ap = argparse.ArgumentParser(description="lo stesso episodio senza SAC e con SAC (actor di default: t5)")
+    ap.add_argument("--attore", choices=[p for p in POLITICHE if p.startswith("t")], default=None,
+                    help="quale actor (al posto di --pesi): t1-t4 i training precedenti, t5 il definitivo")
+    ap.add_argument("--pesi", default=T5, help="file dei pesi dell'actor")
+    ap.add_argument("--paziente", choices=list(cs.PAZIENTI), default=None,
+                    help="una delle 4 rigidezze dell'addome misurate (al posto di --k-ant/--k-lat)")
     ap.add_argument("--k-ant", type=float, default=485.0, help="rigidezza anteriore [N/m] (paziente medio a riposo)")
     ap.add_argument("--k-lat", type=float, default=810.0, help="rigidezza laterale [N/m]")
-    ap.add_argument("--delay", type=int, default=8, help="ritardo totale in passi da 1 ms (training: 1-7)")
-    ap.add_argument("--events-seed", type=int, default=7, help="seme dei sussulti (0: nessuno nella finestra; 1, 7, 9: si')")
-    ap.add_argument("--viewer", action="store_true")
+    ap.add_argument("--delay", type=int, default=4, help="ritardo totale in passi da 1 ms (training: 1.3-7)")
+    ap.add_argument("--evento", choices=cf.EVENTI, default=None, help="un evento d'esame sulla diagonale")
+    ap.add_argument("--realizzazione", type=int, default=0, help="quale realizzazione dell'evento (0, 1, 2 come nel confronto)")
+    ap.add_argument("--scenario", choices=list(cs.SCENARI), default=None, help="scenario della serpentina (con --serpentina)")
+    ap.add_argument("--events-seed", type=int, default=7, help="senza --evento/--scenario: seme dei sussulti di t1-t4")
+    ap.add_argument("--viewer", action="store_true", help="finestra MuJoCo in tempo reale")
+    ap.add_argument("--solo-sac", action="store_true", help="salta la corsa senza SAC")
     ap.add_argument("--serpentina", action="store_true", help="tutta la serpentina (7 righe) al posto della diagonale")
     ap.add_argument("--durata", type=float, default=None, help="secondi di scansione per corsa (default: tutto il percorso)")
     ap.add_argument("--out", default="out_sac")
     a = ap.parse_args()
+    if a.evento and a.serpentina:
+        ap.error("--evento vale sulla diagonale; sulla serpentina usa --scenario")
+    if a.scenario and not a.serpentina:
+        ap.error("--scenario richiede --serpentina")
     torch.set_num_threads(1)
+    pesi = POLITICHE[a.attore] if a.attore else a.pesi
+    nome_att = a.attore or ("t5" if a.pesi == T5 else Path(a.pesi).parent.name)
+    if a.paziente:
+        a.k_ant, a.k_lat = cs.PAZIENTI[a.paziente]
 
     if a.durata is not None:   # prova ridotta: l'episodio finisce dopo --durata secondi di scansione
         env = AdmittanceEnv(episode_s=a.durata)
@@ -114,29 +140,47 @@ def main():
     else:
         env = AdmittanceEnv()
     agent = SAC(env.observation_space.shape[0], env.action_space.shape[0], env.action_space.low, env.action_space.high)
-    agent.load(a.pesi)
-    opzioni = dict(k_ant=a.k_ant, k_lat=a.k_lat, delay_steps=a.delay, events_seed=a.events_seed, serpentina=a.serpentina)
+    agent.load(pesi)
 
-    print("senza SAC ...", flush=True)
-    senza = gioca(env, opzioni, None, a.viewer)
-    print("con SAC ...", flush=True)
+    if a.scenario:             # serpentina con uno scenario d'esame: il paziente lo fissa lo scenario
+        paz = a.paziente or "riposo"
+        a.k_ant, a.k_lat = cs.PAZIENTI[paz]
+        opzioni = dict(delay_steps=a.delay, serpentina=True, scenario=cs.scenario_di(paz, a.scenario)[0])
+        cosa = f"scenario {a.scenario}"
+    elif a.evento:             # un evento d'esame alla volta, come in confronto_finale.py
+        opzioni = dict(k_ant=a.k_ant, k_lat=a.k_lat, delay_steps=a.delay,
+                       esame_seed=cf.seme_esame(a.evento, a.realizzazione), esame_famiglie=cf.famiglie(a.evento, a.realizzazione))
+        if a.evento in cf.RESPIRO:
+            opzioni["scenario"] = cf.Respiro(a.evento, a.realizzazione)
+        cosa = f"evento {a.evento} ({a.realizzazione})"
+    else:                      # i sussulti casuali dei training t1-t4
+        opzioni = dict(k_ant=a.k_ant, k_lat=a.k_lat, delay_steps=a.delay, events_seed=a.events_seed, serpentina=a.serpentina)
+        cosa = f"sussulti seme {a.events_seed}"
+
+    senza = None
+    if not a.solo_sac:
+        print("senza SAC (ammettenza) ...", flush=True)
+        senza = gioca(env, opzioni, None, a.viewer)
+    print(f"con SAC ({nome_att}) ...", flush=True)
     con = gioca(env, opzioni, agent, a.viewer)
 
-    print(f"\npaziente K {a.k_ant:.0f}/{a.k_lat:.0f} N/m, ritardo {a.delay} ms, sussulti seme {a.events_seed}, "
-          f"V_CONTACT {env.v_contact * 100:.0f} cm/s, pesi {a.pesi}")
+    print(f"\npaziente K {a.k_ant:.0f}/{a.k_lat:.0f} N/m, ritardo {a.delay} ms, {cosa}, "
+          f"V_CONTACT {env.v_contact * 100:.0f} cm/s, pesi {pesi}")
     print(f"{'':12s}{'ritorno':>10s}{'e_rms [N]':>11s}{'sopra [N]':>11s}{'sotto [N]':>11s}{'|e|<0.1 N':>11s}")
     for nome, r in (("senza SAC", senza), ("con SAC", con)):
-        print(f"{nome:12s}{r['ret']:10.1f}{r['e_rms']:11.4f}{r['over']:11.3f}{r['under']:11.3f}{r['entro_01']:10.1f}%")
-    print(f"e_rms: {100 * (1 - con['e_rms'] / senza['e_rms']):+.1f} % con il SAC (positivo = errore ridotto)")
-    print(f"azioni del SAC: a_B media {con['aB'].mean():+.2f} (B_d medio {con['Bd'].mean():.2f} contro {senza['Bd'].mean():.2f} Ns/m), "
-          f"F_add fra {con['F_add'].min():+.2f} e {con['F_add'].max():+.2f} N")
-
-    out = Path(a.out); out.mkdir(exist_ok=True)
-    serp = ("_serpentina" if a.serpentina else "") + (f"_{a.durata:.0f}s" if a.durata is not None else "")
-    path = out / f"prova_sac_k{a.k_ant:.0f}-{a.k_lat:.0f}_d{a.delay}_ev{a.events_seed}{serp}.png"
-    grafico(senza, con, f"K {a.k_ant:.0f}/{a.k_lat:.0f} N/m, ritardo {a.delay} ms, sussulti seme {a.events_seed}"
-            + (", serpentina" if a.serpentina else ""), path)
-    print(f"grafico: {path}")
+        if r is not None:
+            print(f"{nome:12s}{r['ret']:10.1f}{r['e_rms']:11.4f}{r['over']:11.3f}{r['under']:11.3f}{r['entro_01']:10.1f}%")
+    if senza is not None:
+        print(f"e_rms: {100 * (1 - con['e_rms'] / senza['e_rms']):+.1f} % con il SAC (positivo = errore ridotto)")
+        print(f"azioni del SAC: a_B media {con['aB'].mean():+.2f} (B_d medio {con['Bd'].mean():.2f} contro {senza['Bd'].mean():.2f} Ns/m), "
+              f"F_add fra {con['F_add'].min():+.2f} e {con['F_add'].max():+.2f} N")
+        out = Path(a.out); out.mkdir(exist_ok=True)
+        serp = ("_serpentina" if a.serpentina else "") + (f"_{a.durata:.0f}s" if a.durata is not None else "")
+        quale = (a.scenario or a.evento or f"ev{a.events_seed}").replace(" ", "-")
+        path = out / f"prova_{nome_att}_k{a.k_ant:.0f}-{a.k_lat:.0f}_d{a.delay}_{quale}{serp}.png"
+        grafico(senza, con, f"{nome_att}: K {a.k_ant:.0f}/{a.k_lat:.0f} N/m, ritardo {a.delay} ms, {cosa}"
+                + (", serpentina" if a.serpentina else ""), path)
+        print(f"grafico: {path}")
 
 
 if __name__ == "__main__":

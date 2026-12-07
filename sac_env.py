@@ -87,7 +87,7 @@ class AdmittanceEnv(gym.Env):
             ev = randomize_esame(sim.tissue, np.random.default_rng(opt["esame_seed"]) if "esame_seed" in opt else rng,
                                  famiglie=opt.get("esame_famiglie"))   # esame_famiglie: un evento alla volta (confronto_finale.py)
         info.update(ev)
-        if "scenario" in opt:        # prove fuori dal training (confronto_eventi.py): una funzione sim -> None che cambia
+        if "scenario" in opt:        # prove fuori dal training (confronto_scansione.py, confronto_finale.py): una funzione sim -> None che cambia
             opt["scenario"](sim)     # rigidezza, respiro ed eventi; il training non la passa mai
 
         while sim.traj.clock == 0.0 and sim.data.time < 15.0:   #controllo che la scansione parta entro 15 secondi, altrimenti errore
