@@ -1,0 +1,409 @@
+
+<div class="parte" id="parte-a"><span>Parte A</span>Il controllore ad ammettenza</div>
+
+<!-- ================================================================================ A1 -->
+<section id="a-problema">
+<header class="sh"><span class="num">A1</span><h2>Il problema: 5 N su una pelle che si muove</h2>
+<p class="sub">perché non si comanda una posizione, e perché il controllo si chiama «ammettenza»</p></header>
+<div class="prosa">
+<p>In un'ecografia la sonda deve premere sulla pelle con una forza costante: con poca forza l'immagine si perde, con troppa fa male.
+Nel progetto la forza voluta è $F_{des} = 5$ N, lungo la normale della pelle, mentre la sonda scorre sull'addome. Due cose rendono
+il compito difficile:</p>
+<ul>
+<li><b>la pelle si muove.</b> Il respiro la alza e la abbassa di qualche millimetro; poi ci sono tosse, sussulti, singhiozzo, un
+paziente che si ritrae o trattiene il fiato;</li>
+<li><b>la rigidezza non si conosce.</b> Misurata in vivo sull'addome va da circa 240 N/m (muscoli rilassati) a 2200 N/m
+(addome contratto, manovra di Valsalva), e cambia da punto a punto e da un momento all'altro.</li>
+</ul>
+<h3>Perché non comandare una posizione</h3>
+<p>Il tessuto, in prima approssimazione, è una molla: $F = K_t·δ$, con δ quanto la sonda affonda e $K_t$ la rigidezza. Per avere 5 N
+bisogna affondare di $δ = F_{des}/K_t$:</p>
+</div>
+<div class="tabw"><table class="tab">
+<thead><tr><th>paziente</th><th class="n">$K_t$ [N/m]</th><th class="n">δ per 5 N</th><th class="n">forza persa per 1 mm di errore</th></tr></thead>
+<tbody>
+<tr><td>rilassato</td><td class="n">290</td><td class="n">17.2 mm</td><td class="n">0.29 N</td></tr>
+<tr><td>stima del controllore</td><td class="n">750</td><td class="n">6.7 mm</td><td class="n">0.75 N</td></tr>
+<tr><td>contratto</td><td class="n">2200</td><td class="n">2.3 mm</td><td class="n">2.2 N</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p>Per comandare una posizione bisognerebbe sapere dove sta la pelle e quanto è rigida: nessuna delle due cose si misura. E anche
+sapendolo, il respiro sposta la pelle di qualche millimetro, cioè di qualche newton su un paziente rigido. <b>La profondità giusta
+dipende dal paziente; la forza giusta no: è sempre 5 N.</b> Conviene comandare la forza, e lasciare che la posizione venga di
+conseguenza.</p>
+<h3>Impedenza o ammettenza</h3>
+<p>Ci sono due modi classici di far interagire un robot con l'ambiente, e sono uno il rovescio dell'altro:</p>
+</div>
+<div class="tabw"><table class="tab stack">
+<thead><tr><th>controllo</th><th>legge</th><th>comanda</th><th>serve</th></tr></thead>
+<tbody>
+<tr><td><b>impedenza</b></td><td>il movimento della punta</td><td>una forza (coppie ai giunti)</td><td>un controllo di coppia preciso, attriti piccoli, un buon modello della dinamica</td></tr>
+<tr><td><b>ammettenza</b></td><td>la forza (un sensore al polso)</td><td>un movimento</td><td>un sensore di forza e un anello di posizione rigido, che esegua bene il movimento chiesto</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p>Nel progetto c'è un sensore di forza/coppia ATI Nano17 fra la flangia del Panda e la sonda, e sotto un anello di posizione di
+giunto rigido. È la configurazione dell'<b>ammettenza</b>: il controllore guarda l'errore di forza e decide come muovere la sonda.
+Il nome viene dall'elettrotecnica: l'ammettenza è l'inverso dell'impedenza, qui «forza in ingresso, movimento in uscita».</p>
+</div>
+<p class="ponte"><b>Quindi.</b> L'ammettenza trasforma l'errore di forza in un movimento. Prima di scrivere la sua equazione conviene
+vedere dove va a finire quel movimento: la catena che lo porta fino alle coppie dei motori.</p>
+</section>
+
+<!-- ================================================================================ A2 -->
+<section id="a-catena">
+<header class="sh"><span class="num">A2</span><h2>La catena: dalla forza misurata alle coppie</h2>
+<p class="sub">sei blocchi a 1 kHz; l'ammettenza decide un numero solo, la velocità verso la pelle</p></header>
+<div class="prosa">
+<p>Il controllore gira a 1 kHz: a ogni millisecondo, in <code>AdmittanceSim.step()</code>, passano in fila questi blocchi.</p>
+</div>
+<div class="tabw"><table class="tab stack">
+<thead><tr><th>blocco</th><th>che cosa fa</th><th>dove si spiega</th></tr></thead>
+<tbody>
+<tr><td>0 misura</td><td>la forza del sensore proiettata sulla normale della pelle, $F_{meas}$; la distanza d della punta dalla pelle</td><td>A2 (qui sotto)</td></tr>
+<tr><td>1 molla e obiettivo</td><td>la rigidezza virtuale $K_d$ e la forza obiettivo $ρ·F_{des}$, che dipendono da d e da $F_{meas}$</td><td>A7</td></tr>
+<tr><td>2 smorzamento</td><td>$B_d = B_{nom}$ (senza SAC), calcolato una volta</td><td>A4</td></tr>
+<tr><td>4a traiettoria</td><td>il punto (x, y) della scansione in questo istante</td><td>A7</td></tr>
+<tr><td>3 ammettenza</td><td>dall'errore di forza alla velocità $v_{in}$ verso la pelle, con i suoi limiti</td><td>A3</td></tr>
+<tr><td>4 velocità 6D</td><td>$v_{in}$ lungo la normale, la traiettoria nel piano della pelle, l'orientamento</td><td>A2</td></tr>
+<tr><td>5 IK differenziale</td><td>dalle velocità della punta alle velocità dei giunti</td><td>A2</td></tr>
+<tr><td>6 posizione di giunto</td><td>un PD in coppia verso il riferimento, più la compensazione di gravità</td><td>A2</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p>Il 4a viene prima del 3 perché la molla virtuale del blocco 3 tira verso il punto calcolato dal 4a. Qui interessa la parte sotto
+l'ammettenza (blocchi 4–6), perché dice che cosa succede al numero $v_{in}$.</p>
+<h3>Blocco 4: la velocità della punta, in sei numeri</h3>
+</div>
+<div class="f"><span class="m">v_6 = [ −n·v_{in} + v_{tan} ,  ω ]</span>
+<span class="nota">n è la normale della pelle, uscente dal corpo: $v_{in} > 0$ vuol dire «verso la pelle», quindi lungo −n</span></div>
+<div class="prosa">
+<ul>
+<li><b>Lungo la normale</b> comanda l'ammettenza, e nessun altro.</li>
+<li><b>Nel piano della pelle</b> comanda la traiettoria: la velocità del percorso più una correzione proporzionale all'errore di
+posizione, $v_{xy} = v_{ff} + 4·e_{xy}$ (costante di tempo 1/4 = 0.25 s). La terza componente si ricava perché il vettore stia nel
+piano tangente: così la scansione non spinge dentro la pelle e non toglie forza.</li>
+<li><b>L'orientamento</b>: una correzione proporzionale (4 1/s) tiene l'asse della sonda verticale, con velocità angolari fino a
+0.5 rad/s.</li>
+</ul>
+<h3>Blocco 5: IK differenziale</h3>
+<p>Le velocità dei giunti $q̇$ e quella della punta sono legate dallo jacobiano: $v_6 = J·q̇$. Il Panda ha 7 giunti e la punta 6
+gradi di libertà: c'è un grado in più. Si inverte così:</p>
+</div>
+<div class="f"><span class="m">q̇ = J^+·v_6 + (I − J^+·J)·k_{null}·(q_{null} − q)        J^+ = J^T·(J·J^T + λ^2·I)^{−1}</span>
+<span class="nota">λ = 0.02, $k_{null}$ = 1 1/s, ogni giunto limitato a 1 rad/s</span></div>
+<div class="prosa">
+<ul>
+<li><b>La pseudo-inversa smorzata</b> ($J^+$): vicino a una singolarità l'inversa normale chiederebbe velocità enormi ai giunti; il
+termine $λ^2·I$ le tiene limitate, al prezzo di un piccolo errore sulla velocità della punta.</li>
+<li><b>Il nullspace</b>: $(I − J^+·J)$ lascia passare solo i movimenti dei giunti che non muovono la punta. Il grado in più si usa per
+restare vicino a una postura comoda, $q_{null}$, senza disturbare la sonda.</li>
+</ul>
+<h3>Blocco 6: dal riferimento alle coppie</h3>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">q_{ref} ← q_{ref} + q̇·dt</span></div><div class="cm"><b>riferimento di posizione</b>: le velocità chieste, integrate; non si allontana da q più di 0.08 rad (anti-windup)</div></div>
+<div class="r fin"><div class="fx"><span class="m">τ = K_p·(q_{ref} − q) + K_{v}·(q̇_{cmd} − q̇) + τ_{bias}</span></div><div class="cm"><b>un PD per giunto</b>, più τ<sub>bias</sub> (gravità e Coriolis); $K_p$ = 600 Nm/rad sui giunti grandi, $K_v = 2·√(K_p·M_{ii})$: smorzamento critico per ogni giunto</div></div>
+</div>
+<div class="prosa">
+<p>La compensazione di gravità e Coriolis (il <code>qfrc_bias</code> di MuJoCo) toglie al PD il lavoro di reggere il braccio: il PD
+deve solo correggere gli scarti. Ed è rigido: in contatto $|q_{ref} − q|$ resta sotto 0.004 rad.</p>
+<p><b>La conseguenza che conta.</b> Il robot esegue la velocità chiesta, con un ritardo piccolo rispetto a quello che interessa
+all'ammettenza. Per studiare l'ammettenza (A3–A6) si può quindi pensare che <b>la velocità chiesta sia la velocità ottenuta</b>, e
+guardare solo l'asse della normale.</p>
+</div>
+<div class="box"><p><b>Il mondo simulato, in due righe.</b> Il tessuto è un contatto di Hunt-Crossley,
+$F = k·δ^{1.5}·(1 + 1.5·α·δ̇)$: la rigidezza cresce con la penetrazione e c'è un suo smorzamento. k è scelto perché a 8 mm di
+penetrazione la pendenza dF/dδ valga $k_{eq}$, la rigidezza «del paziente» (quella delle tabelle). Il sensore aggiunge rumore
+(deviazione standard 6.25 mN, la risoluzione della calibrazione SI-25-0.25) e un ritardo, una coda di campioni. Il controllore
+vede solo la forza <b>misurata</b>; la forza <b>vera</b> è quella del tessuto.</p></div>
+<p class="ponte"><b>Quindi.</b> Tutto quello che l'ammettenza deve produrre è un numero, $v_{in}$, la velocità verso la pelle: il resto
+della catena lo esegue. Resta da scrivere l'equazione che lo calcola.</p>
+</section>
+
+<!-- ================================================================================ A3 -->
+<section id="a-equazione">
+<header class="sh"><span class="num">A3</span><h2>L'equazione dell'ammettenza</h2>
+<p class="sub">una massa virtuale spinta dall'errore di forza e frenata da uno smorzatore: si ferma solo quando l'errore è zero</p></header>
+<div class="prosa">
+<p>Che cosa vogliamo dal numero $v_{in}$:</p>
+<ol>
+<li>se la forza è troppo bassa la sonda avanza, se è troppo alta arretra;</li>
+<li>si ferma solo quando la forza è giusta, qualunque sia il tessuto;</li>
+<li>si muove in modo liscio: non deve saltare a ogni rumore del sensore.</li>
+</ol>
+<p>L'errore di forza è $e_F = F_{des} − F_{meas}$: positivo vuol dire forza troppo bassa, quindi avanzare ($v_{in} > 0$). Si
+costruisce l'equazione in tre mosse.</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">B_d·v = e_F</span></div><div class="cm"><b>l'idea ovvia</b>: velocità proporzionale all'errore. Rispetta 1 e 2: v = 0 solo se $e_F = 0$. Ma ogni rumore del sensore diventa subito un salto di velocità</div></div>
+<div class="r"><div class="fx"><span class="m">M_d·v̇ + B_d·v = e_F</span></div><div class="cm"><b>aggiungo una massa virtuale</b>: la velocità non può più saltare, cambia con continuità. Rispetta anche 3</div></div>
+<div class="r fin"><div class="fx"><span class="m">M_d·v̇ + B_d·v = e_F + K_d·e_{in}</span></div><div class="cm"><b>fuori contatto</b> una molla virtuale $K_d$ tira verso il punto del planner ($e_{in}$ è la distanza da lì). A contatto $K_d = 0$ (A7)</div></div>
+</div>
+<div class="anat" role="group" aria-label="L'equazione dell'ammettenza">
+<div class="pz"><span class="m">M_d·v̇</span><span class="lb">massa virtuale, 0.05 kg: filtra, la velocità cambia con continuità</span></div>
+<div class="op">+</div>
+<div class="pz"><span class="m">B_d·v</span><span class="lb">smorzatore, 12.25 Ns/m: decide quanta velocità per un errore</span></div>
+<div class="op">=</div>
+<div class="pz vero"><span class="m">e_F</span><span class="lb">l'errore di forza, misurato</span></div>
+<div class="op">+</div>
+<div class="pz"><span class="m">K_d·e_{in}</span><span class="lb">la molla del planner, solo fuori contatto</span></div>
+<div class="op">+</div>
+<div class="pz stim"><span class="m">F_{add}</span><span class="lb">la manopola del SAC (A8); senza SAC è 0</span></div>
+</div>
+<div class="prosa">
+<h3>Il regime: perché a contatto la molla va spenta</h3>
+<p>A regime la velocità non cambia più ($v̇ = 0$), e la sonda è ferma (v = 0). Dall'equazione:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">B_d·0 = e_F + K_d·e_{in}</span></div><div class="cm">regime con la sonda ferma</div></div>
+<div class="r"><div class="fx"><span class="m">K_d = 0  ⟹  e_F = 0</span></div><div class="cm"><b>senza molla</b>: la forza è giusta, qualunque sia il tessuto</div></div>
+<div class="r fin"><div class="fx"><span class="m">K_d > 0  ⟹  e_F = −K_d·e_{in} ≠ 0</span></div><div class="cm"><b>con la molla</b>: la molla tira verso un punto e la forza resta sbagliata di quanto tira</div></div>
+</div>
+<div class="prosa">
+<p>Con $K_d = 0$ la posizione della sonda è l'integrale della velocità, e la velocità a regime è proporzionale all'errore: la posizione
+<b>accumula</b> l'errore di forza finché non è zero. Per questo si chiama ammettenza a <b>integratore puro</b>: è il termine integrale
+di un PID, che toglie l'errore a regime, come α nel SAC (parte B, passo 11).</p>
+<p><b>I numeri.</b> Un errore di 0.1 N, a regime, chiede $0.1/12.25$ = 8.2 mm/s. La massa decide quanto in fretta la velocità
+raggiunge quel valore: la costante di tempo è $M_d/B_d$ = 0.05/12.25 = 4.1 ms. M<sub>d</sub> = 50 g è piccola: un'ammettenza molto
+reattiva.</p>
+<h3>Al computer: un passo di Eulero implicito</h3>
+<p>L'equazione si integra a passi di dt = 1 ms. La derivata diventa una differenza, e lo smorzamento si valuta alla fine del passo:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">M_d·(v_{k+1} − v_k)/dt + B_d·v_{k+1} = F</span></div><div class="cm">F è tutto il lato destro: $e_F$, la molla, $F_{add}$</div></div>
+<div class="r fin"><div class="fx"><span class="m">v_{k+1} = (M_d·v_k + dt·F) / (M_d + dt·B_d)</span></div><div class="cm"><b>Eulero implicito</b>: stabile per qualunque B<sub>d</sub></div></div>
+</div>
+<div class="prosa">
+<p>Con lo smorzamento valutato all'inizio del passo (Eulero esplicito) il conto è stabile solo se $dt·B_d/M_d < 2$. Qui vale 0.245 e
+andrebbero bene tutti e due, ma l'implicito non esplode anche se B cresce o M scende: con un SAC che cambia B è la scelta tranquilla.</p>
+<h3>I limiti di velocità e l'anti-windup</h3>
+<p>Dopo il passo, $v_{in}$ viene limitato: verso la pelle al massimo $v_{lim}$, all'indietro al massimo 10 cm/s. A contatto
+$v_{lim}$ = <code>V_CONTACT</code>: 2 cm/s di default, <b>4 cm/s nel SAC</b>. Il valore limitato viene <b>riscritto nello stato</b>
+dell'integratore. Se non lo fosse, l'equazione continuerebbe ad accumulare una velocità che il robot non esegue, e quando il limite
+si libera la sonda partirebbe di scatto: è il <i>windup</i> di un integratore, e riscrivere lo stato (back-calculation) lo evita.</p>
+</div>
+<p class="ponte"><b>Quindi.</b> A regime l'errore è zero. Ma quanto in fretta ci si arriva, e se si oscilla, non dipende solo
+dall'ammettenza: la forza misurata viene dal tessuto, che risponde al movimento della sonda. Bisogna chiudere l'anello.</p>
+</section>
+
+<!-- ================================================================================ A4 -->
+<section id="a-tessuto">
+<header class="sh"><span class="num">A4</span><h2>L'ammettenza sul tessuto: massa, molla, smorzatore</h2>
+<p class="sub">il tessuto fa da molla; B<sub>d</sub> si sceglie per lo smorzamento critico con una rigidezza stimata, K̂ = 750 N/m</p></header>
+<div class="prosa">
+<p>Sull'asse della normale, verso la pelle: p è la posizione della punta, s quella della pelle (per ora ferma), δ = p − s quanto si
+affonda, e la velocità della sonda è $v = ṗ$. Il tessuto è una molla, $F = K_t·δ$. A contatto $K_d = 0$, e per ora forza misurata
+= forza vera (niente ritardo, niente rumore).</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">M_d·v̇ + B_d·v = F_{des} − F</span></div><div class="cm">l'ammettenza a contatto</div></div>
+<div class="r"><div class="fx"><span class="m">F = K_t·(p − s),   v = ṗ</span></div><div class="cm">il tessuto, e la velocità come derivata della posizione</div></div>
+<div class="r"><div class="fx"><span class="m">M_d·p̈ + B_d·ṗ + K_t·p = F_{des} + K_t·s</span></div><div class="cm"><b>sostituisco</b>: è una massa-molla-smorzatore. La massa e lo smorzatore sono virtuali, la molla è il paziente</div></div>
+<div class="r fin"><div class="fx"><span class="m">p − s = F_{des}/K_t</span></div><div class="cm"><b>a regime</b>: la sonda si ferma dove la molla dà 5 N, qualunque $K_t$</div></div>
+</div>
+<div class="prosa">
+<p>Di una massa-molla-smorzatore si sa tutto. Due numeri dicono come si muove:</p>
+</div>
+<div class="f"><span class="m">ω_n = √(K_t/M_d)        ζ = B_d / (2·√(M_d·K_t))</span>
+<span class="nota">ω<sub>n</sub>: quanto è veloce (la pulsazione propria); ζ: quanto è smorzato. ζ &lt; 1 oscilla, ζ = 1 arriva nel tempo più breve senza oscillare (smorzamento critico), ζ &gt; 1 arriva lento</span></div>
+<div class="prosa">
+<p>Lo smorzamento critico si ottiene con $B_d = 2·√(M_d·K_t)$. Ma $K_t$ non si conosce: al suo posto si usa una <b>stima unica</b>,
+$K̂$ = 750 N/m (<code>K_HAT</code>), il centro di 0.5–1 N/mm misurati in vivo sull'addome. Sul robot vero sarebbe lo stesso: la
+rigidezza vera non è nota.</p>
+</div>
+<div class="f"><span class="m">B_{nom} = 2·√(M_d·K̂) = 2·√(0.05·750) = 12.25        ⟹        ζ = √(K̂/K_t)</span>
+<span class="nota">B<sub>nom</sub> in Ns/m. Con B<sub>d</sub> fisso, ζ dipende solo dal rapporto fra la stima e la rigidezza vera</span></div>
+<div class="tabw"><table class="tab">
+<thead><tr><th>paziente (K anteriore)</th><th class="n">$K_t$ [N/m]</th><th class="n">ω<sub>n</sub> [rad/s]</th><th class="n">ζ</th><th>come risponde</th></tr></thead>
+<tbody>
+<tr><td>rilassato</td><td class="n">290</td><td class="n">76</td><td class="n">1.61</td><td>lento: troppo smorzato</td></tr>
+<tr><td>a riposo</td><td class="n">485</td><td class="n">98</td><td class="n">1.24</td><td>un po' lento</td></tr>
+<tr><td>la stima K̂</td><td class="n">750</td><td class="n">122</td><td class="n">1.00</td><td>critico: il caso di progetto</td></tr>
+<tr><td>attivato</td><td class="n">1410</td><td class="n">168</td><td class="n">0.73</td><td>veloce, un piccolo rimbalzo</td></tr>
+<tr><td>contratto</td><td class="n">1900</td><td class="n">195</td><td class="n">0.63</td><td>veloce, oscilla di più</td></tr>
+</tbody></table></div>
+<div class="box"><p><b>Due approssimazioni.</b> Il tessuto di Hunt-Crossley non è una molla lineare: la pendenza cresce con la
+penetrazione, e a 5 N vale circa 810 N/m quando $k_{eq}$ = 750. E ha un suo smorzamento, circa 11 Ns/m a 5 N, che si somma a
+$B_d$: il sistema vero è più smorzato della tabella. La tendenza resta quella: più il paziente è rigido, più l'anello è veloce e
+meno è smorzato.</p></div>
+<p class="ponte"><b>Quindi.</b> $B_d$ è tarato su una rigidezza sola, e con la pelle ferma l'errore va a zero per tutti. Ma la pelle
+non sta ferma: bisogna vedere quanto si sbaglia quando si muove.</p>
+</section>
+
+<!-- ================================================================================ A5 -->
+<section id="a-pelle">
+<header class="sh"><span class="num">A5</span><h2>La pelle che si muove: l'errore vale B<sub>d</sub>·ż</h2>
+<p class="sub">per seguire la pelle l'ammettenza ha bisogno di una velocità, e quella velocità costa un errore di forza</p></header>
+<div class="prosa">
+<p>La pelle si muove con velocità ż (positiva quando si allontana dalla sonda, verso l'interno del corpo). Per tenere la stessa
+forza la sonda deve seguirla alla stessa velocità. Ma l'ammettenza dà una velocità solo se c'è un errore:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">v = ż</span></div><div class="cm"><b>quello che serve</b>: stessa forza vuol dire stessa δ, quindi la sonda si muove come la pelle</div></div>
+<div class="r"><div class="fx"><span class="m">M_d·v̇ + B_d·v = e_F</span></div><div class="cm"><b>l'ammettenza</b>, a contatto</div></div>
+<div class="r fin"><div class="fx"><span class="m">e_F ≈ B_d·ż</span></div><div class="cm"><b>sostituisco</b>, con v̇ piccolo: la pelle cambia velocità in centinaia di ms, l'ammettenza risponde in 4 ms</div></div>
+</div>
+<div class="prosa">
+<p>L'errore di forza è <b>lo smorzamento per la velocità della pelle</b>. Due cose da notare:</p>
+<ul>
+<li><b>Non dipende dalla rigidezza.</b> $K_t$ non compare: un paziente rigido o morbido sbaglia uguale, finché la pelle si muove
+lentamente. (Il conto completo, con la funzione di trasferimento dalla pelle all'errore, $K_t·s·(M_d·s + B_d)/(M_d·s^2 + B_d·s + K_t)$,
+a bassa frequenza diventa proprio $B_d·s$, cioè $B_d·ż$.)</li>
+<li><b>È un sistema di tipo 1.</b> Se la pelle si sposta e si ferma (un gradino di posizione), l'errore torna a zero: l'integratore
+recupera. Se si muove a velocità costante (una rampa), resta un errore costante, $B_d·ż$.</li>
+</ul>
+<p><b>Con i numeri.</b> Un respiro che sposta la pelle di 10 mm picco-picco in 4 s ha velocità massima
+$ż = (2·3.1416/4)·5$ mm = 7.9 mm/s, e quindi un errore di picco di 12.25·0.0079 = 0.096 N. Con $B_d$ ridotto del 20 %, 0.077 N.</p>
+<p><b>Misurato in simulazione</b> (sonda ferma su un punto, respiro di default, 1.6 mm picco-picco, ritardo 4 ms): fra l'errore della
+forza vera e $B_d·ż$ la correlazione è 0.99. L'errore rms è 12.6 mN, la parte $B_d·ż$ ne spiega 10.1; il resto è rumore del sensore e
+ritardo. Con B ×0.8: 10.4 contro 8.0. E lungo la diagonale, sempre col respiro di default: 12.6 mN a 750 N/m e 12.7 a 2200 N/m.
+Proprio come dice la formula, la rigidezza quasi non conta.</p>
+<h3>Tre conseguenze</h3>
+<ol>
+<li><b>Meno B, meno errore.</b> Abbassare $B_d$ rende la sonda più pronta a seguire la pelle. Per questo nei confronti c'è il
+riferimento «B ×0.8»: sulla serpentina col respiro tranquillo 21.5 mN contro 26.8 con B nominale.</li>
+<li><b>Una forza in più potrebbe togliere l'errore.</b> Se all'ingresso dell'ammettenza si sommasse $F_{add} = B_d·ż$, l'equazione
+diventerebbe $M_d·v̇ + B_d·v = e_F + B_d·ż$, e con v = ż l'errore sarebbe zero. È la compensazione ideale, l'«oracolo». Ma ż
+non si misura: servirebbe sapere dove sta la pelle.</li>
+<li><b>Il limite di velocità può rompere tutto.</b> La sonda non va verso la pelle più in fretta di <code>V_CONTACT</code>. Se la pelle
+si ritrae più veloce (un sussulto, un paziente che si tira indietro, la tosse), la sonda resta indietro e la forza crolla: lì
+l'errore non è più $B_d·ż$, è molto di più. A 2 cm/s il limite era attivo per poco tempo ma faceva quasi tutto l'errore: per questo il
+SAC lavora con 4 cm/s.</li>
+</ol>
+</div>
+<p class="ponte"><b>Quindi.</b> Conviene abbassare B sempre? No: B è anche quello che frena l'anello quando la forza arriva in
+ritardo.</p>
+</section>
+
+<!-- ================================================================================ A6 -->
+<section id="a-ritardo">
+<header class="sh"><span class="num">A6</span><h2>Il ritardo: quanto ne regge l'anello</h2>
+<p class="sub">oltre un certo ritardo l'anello oscilla; il limite si abbassa con i pazienti rigidi e con B piccolo</p></header>
+<div class="prosa">
+<p>Fra la forza vera e la coppia ai motori passa del tempo: il sensore, la rete, il PC, il driver del robot. L'ammettenza decide
+sempre su una forza di τ millisecondi fa. Nel training del SAC τ va da 1.3 a 7 ms (sul robot vero il prof lo ritiene basso).</p>
+<h3>Perché il ritardo destabilizza</h3>
+<p>Un ritardo non cambia l'ampiezza di un'oscillazione: la sposta indietro nel tempo. A una frequenza ω questo vuol dire un ritardo
+di fase $ω·τ$. L'anello comincia a oscillare da solo quando, alla frequenza in cui il guadagno dell'anello vale 1 ($ω_c$), il
+ritardo di fase totale arriva a mezzo giro. Una stima a spanne:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">L(s) = K_t / ( s·(M_d·s + B_d) )</span></div><div class="cm"><b>il guadagno dell'anello</b>: ammettenza, poi tessuto</div></div>
+<div class="r"><div class="fx"><span class="m">ω_c ≈ K_t / B_d</span></div><div class="cm">dove il guadagno vale 1, trascurando $M_d$ (va bene finché $ω_c$ è molto sotto $B_d/M_d$ = 245 rad/s). Lì l'anello ha già 90° di ritardo</div></div>
+<div class="r fin"><div class="fx"><span class="m">τ_{max} ≈ (3.1416/2) / ω_c = 1.57·B_d / K_t</span></div><div class="cm">il ritardo che si mangia gli altri 90°: <b>cresce con B, cala con la rigidezza</b></div></div>
+</div>
+<div class="prosa">
+<p>La stima è grossolana (il tessuto ha un suo smorzamento, che aiuta, e non è lineare), ma dice da che cosa dipende il margine. I
+numeri veri vengono dalla simulazione: ammettenza sola, lungo la diagonale, respiro di default, 16 s, ritardo sempre più grande,
+finché l'errore non esplode.</p>
+</div>
+<div class="tabw"><table class="tab">
+<thead><tr><th>rigidezza</th><th class="n">B ×0.8</th><th class="n">B nominale</th><th class="n">B ×1.2</th></tr></thead>
+<tbody>
+<tr><td>750 N/m: ritardo massimo ancora stabile</td><td class="n">28 ms</td><td class="n">30 ms</td><td class="n">32 ms</td></tr>
+<tr><td>2200 N/m: ritardo massimo ancora stabile</td><td class="n">12 ms</td><td class="n">13 ms</td><td class="n">14 ms</td></tr>
+<tr><td>errore rms a 4 ms (tutte e due le rigidezze)</td><td class="n">10.5 mN</td><td class="n">12.6 mN</td><td class="n">14.9 mN</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p>Appena oltre il margine l'errore non cresce un poco: esplode. A 750 N/m, 13 mN a 30 ms e 118 mN a 32 ms; a 2200 N/m, 14 mN a 13 ms,
+55 mN a 14 ms e quasi 1 N a 16 ms.</p>
+<h3>Il compromesso</h3>
+<p>Le due righe della tabella dicono la stessa cosa da due lati. <b>B piccolo</b>: meno errore quando la pelle si muove (A5), meno
+margine sul ritardo. <b>B grande</b>: il contrario. $B_{nom}$ è una scelta sola per tutti i pazienti e tutti i momenti: per un
+paziente morbido e calmo servirebbe meno B, per uno rigido con un ritardo grande ne servirebbe di più. Con i ritardi del training
+(fino a 7 ms) il margine c'è sempre, anche a 2200 N/m con B ×0.8 (12 ms).</p>
+</div>
+<p class="ponte"><b>Quindi.</b> L'anello regge i ritardi del training su tutti i pazienti. Resta da dire come ci si arriva, al
+contatto: la parte prima dell'ammettenza pura.</p>
+</section>
+
+<!-- ================================================================================ A7 -->
+<section id="a-contatto">
+<header class="sh"><span class="num">A7</span><h2>Prima del contatto: la discesa e l'avvio della scansione</h2>
+<p class="sub">una molla virtuale che si spegne avvicinandosi, una forza obiettivo che si accende, e velocità limitate</p></header>
+<div class="prosa">
+<p>La sonda parte 6 cm sopra la pelle. Il planner fa scendere un punto obiettivo con un profilo min-jerk in 4 s, fino a 8 mm sotto la
+pelle a riposo; quel punto serve solo finché la molla $K_d$ è accesa.</p>
+<h3>La molla che si spegne</h3>
+<p>Lontano dalla pelle l'ammettenza deve comportarsi come un controllo di posizione: con $K_d$ grande, a regime
+$v = (K_d/B_d)·e_{in}$, un anello di posizione con guadagno $K_d/B_d$.</p>
+</div>
+<div class="tabw"><table class="tab">
+<thead><tr><th>distanza d dalla pelle</th><th class="n">$K_d$ [N/m]</th><th class="n">guadagno $K_d/B_d$</th><th>che cosa fa</th></tr></thead>
+<tbody>
+<tr><td>oltre 60 mm</td><td class="n">1500</td><td class="n">122 1/s</td><td>segue il planner da vicino, come un robot rigido</td></tr>
+<tr><td>da 60 a 20 mm</td><td class="n">1500 → 300</td><td class="n">→ 24.5 1/s</td><td>si ammorbidisce</td></tr>
+<tr><td>da 20 mm alla pelle</td><td class="n">300 → 0</td><td class="n">→ 0</td><td>si spegne: resta l'integratore puro</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p>Le transizioni sono <b>min-jerk</b>, $10·s^3 − 15·s^4 + 6·s^5$: vanno da 0 a 1 con derivata prima e seconda nulle agli estremi, quindi
+niente scalini né nella molla né nella forza virtuale. In più c'è un <b>cancello in forza</b>: se la forza misurata supera 0.5 N la
+molla comincia a spegnersi, sopra 2 N è spenta. La distanza d viene dal modello della pelle; se fosse sbagliata, la forza dice
+comunque «sto toccando».</p>
+<h3>La forza obiettivo che si accende</h3>
+</div>
+<div class="f"><span class="m">F_{des,eff} = ρ·F_{des}        ρ = max(1 − s_b(d), 1 − cancello(F_{meas}))</span>
+<span class="nota">s<sub>b</sub> è la rampa min-jerk degli ultimi 20 mm; ρ vale 0 lontano e 1 a contatto</span></div>
+<div class="prosa">
+<p>Mentre la molla si spegne, la forza obiettivo si accende: è un passaggio di consegne, non due controllori che tirano insieme. Lontano
+la molla comanda e la forza voluta è zero; a contatto la molla è zero e la forza voluta è 5 N.</p>
+<h3>Le velocità</h3>
+<p>Verso la pelle: fino a 10 cm/s lontano, 2 cm/s negli ultimi 20 mm (toccare piano, con un urto piccolo), <code>V_CONTACT</code> a
+contatto. All'indietro fino a 10 cm/s. Il limite si applica con l'anti-windup di A3.</p>
+<h3>L'avvio della scansione</h3>
+<p>Due secondi dopo il primo contatto (forza misurata oltre 2 N) parte il clock della traiettoria: segmenti con profilo min-jerk,
+velocità media 1.5 cm/s. Il clock si ferma se la forza misurata scende sotto 1 N, per non trascinare la sonda in aria. Nel training
+del SAC tutta questa parte gira con il controllore normale: l'episodio comincia quando parte la scansione (parte B, passo 0).</p>
+</div>
+<p class="ponte"><b>Quindi.</b> Da quando parte la scansione il controllore è un'ammettenza pura su una pelle che si muove, e tutto
+quello che si può fare meglio sta in A4–A6. Resta da mettere insieme che cosa un B fisso non sa fare.</p>
+</section>
+
+<!-- ================================================================================ A8 -->
+<section id="a-sac">
+<header class="sh"><span class="num">A8</span><h2>Che cosa resta da fare: le due manopole</h2>
+<p class="sub">un B fisso è un compromesso uguale per tutti; una forza in più può togliere l'errore B·ż, se si sa stimare ż</p></header>
+<div class="prosa">
+<p>Riassunto dei limiti dell'ammettenza con $B_d$ fisso:</p>
+<ul>
+<li>$B_{nom}$ è tarato su K̂ = 750 N/m: troppo smorzato sui pazienti morbidi, poco su quelli rigidi (A4);</li>
+<li>quando la pelle si muove l'errore è circa $B_d·ż$ (A5);</li>
+<li>abbassare B toglie errore ma anche margine sul ritardo (A6);</li>
+<li>se la pelle scappa più in fretta di <code>V_CONTACT</code> la forza crolla (A5).</li>
+</ul>
+<p>Il SAC non sostituisce l'ammettenza: le gira due manopole, ogni 10 ms.</p>
+</div>
+<div class="f"><span class="m">M_d·v̇ + B_d·v = e_F + F_{add}        B_d = B_{nom}·(1 + 0.2·a_B)        F_{add} = 1 N·a_F</span>
+<span class="nota">$a_B$ e $a_F$ sono fra −1 e 1: B<sub>d</sub> va da 9.80 a 14.70 Ns/m, F<sub>add</sub> da −1 a +1 N</span></div>
+<div class="prosa">
+<ul>
+<li><b>La manopola B</b> sposta il compromesso di A6 secondo il momento: meno smorzamento quando la pelle si muove, di più quando
+serve calma.</li>
+<li><b>La manopola F<sub>add</sub></b> è la compensazione di A5. Quella ideale sarebbe $F_{add} = B_d·ż$, ma ż non si misura:
+l'agente deve dedurre come si muove la pelle, e insieme rigidezza e ritardo, da come la forza misurata ha risposto alle sue azioni
+recenti.</li>
+<li><b>I limiti sono stretti di proposito.</b> Con ±20 % l'anello resta dentro i margini misurati in A6 (a 2200 N/m con B ×0.8 il
+margine è 12 ms, contro i 7 ms massimi del training). F<sub>add</sub> entra <i>prima</i> del limite di velocità, quindi
+<code>V_CONTACT</code> vale sempre.</li>
+</ul>
+<p><b>Quanto vale.</b> Nel confronto finale (solo addome: 4 pazienti, ritardi 2, 4 e 6 ms) abbassare B per tutti, B ×0.8, toglie il
+9 % dell'errore sugli eventi d'esame; l'actor t5, che gira le due manopole passo per passo, il 34 %. Come si allena è la parte B.</p>
+</div>
+<div class="carte">
+<div class="carta"><div class="f"><span class="m">M_d·v̇ + B_d·v = e_F + K_d·e_{in} + F_{add}</span></div>
+<p>L'ammettenza: l'errore di forza spinge una massa virtuale frenata da uno smorzatore. A contatto $K_d = 0$: integratore puro, errore
+zero a regime.</p><p class="dove">A3 · <code>PureIntegratorAdmittance.step</code></p></div>
+<div class="carta"><div class="f"><span class="m">B_{nom} = 2·√(M_d·K̂) = 12.25,   ζ = √(K̂/K_t)</span></div>
+<p>Smorzamento critico sulla rigidezza stimata; sul paziente vero ζ dipende dal rapporto fra stima e realtà.</p>
+<p class="dove">A4 · <code>AdmittanceSim.B_nom</code></p></div>
+<div class="carta"><div class="f"><span class="m">e_F ≈ B_d·ż</span></div>
+<p>Con la pelle in movimento l'errore è smorzamento per velocità della pelle, e non dipende dalla rigidezza.</p>
+<p class="dove">A5 · il riferimento B ×0.8 e l'«oracolo» F<sub>add</sub> = B<sub>d</sub>·ż</p></div>
+<div class="carta"><div class="f"><span class="m">τ_{max} ≈ 1.57·B_d/K_t</span></div>
+<p>Il margine di ritardo cresce con B e cala con la rigidezza: misurato 30 ms a 750 N/m, 13 ms a 2200 N/m.</p>
+<p class="dove">A6 · <code>ft_sensor.randomize_delay</code> per il training</p></div>
+</div>
+<p class="ponte"><b>Quindi.</b> Si passa all'agente che gira le manopole: che cosa vede, che cosa fa, da che cosa impara. È il passo 0
+della parte B.</p>
+</section>
+
+<div class="parte" id="parte-b"><span>Parte B</span>Il SAC</div>

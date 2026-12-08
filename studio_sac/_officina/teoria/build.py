@@ -1,4 +1,4 @@
-"""Costruisce ../../teoria_sac.html da parte1.html + parte2.html.
+"""Costruisce ../../teoria_sac.html da parte1.html + parte2.html, con parte_a.html (l'ammettenza) al posto di <!--@PARTE_A@-->.
 
 Nei sorgenti le formule stanno fra $…$ e si scrivono in testo semplice:
   una lettera sola è una variabile (corsivo), le parole (log, min, media) restano dritte,
@@ -54,6 +54,9 @@ def formula(src):
 
 def costruisci():
     testo = (QUI / "parte1.html").read_text() + (QUI / "parte2.html").read_text()
+    if testo.count("<!--@PARTE_A@-->") != 1:
+        sys.exit("in parte1.html manca il segnaposto <!--@PARTE_A@--> (o ce n'è più di uno)")
+    testo = testo.replace("<!--@PARTE_A@-->", (QUI / "parte_a.html").read_text())   # la teoria dell'ammettenza, prima del SAC
     def conv(m):
         return f'<span class="m">{formula(re.sub(r" {2,}", "\u2003\u2003", m.group(1)).replace(" ]", "\u00a0]"))}</span>'
     testo = re.sub(r'<span class="m">([^<]*)</span>', conv, testo)

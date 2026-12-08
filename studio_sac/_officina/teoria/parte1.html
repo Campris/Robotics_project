@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>La teoria del SAC</title>
+<title>La teoria: l'ammettenza e il SAC</title>
+<meta name="claude:search" content="Quaderno di teoria in italiano su un controllo di forza per ecografia robotica: prima il controllore ad ammettenza (equazione, smorzamento critico, pelle in movimento, ritardo), poi il Soft Actor-Critic che ne regola smorzamento e forza aggiuntiva. Catene dei perché in testa, formule costruite passo per passo, tabelle con i numeri misurati in simulazione e domande di ripasso con le risposte a scomparsa.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;600&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400;1,600&display=swap" rel="stylesheet">
@@ -40,7 +41,14 @@ h1,h2,h3{font-family:'Inter Tight',Inter,sans-serif;letter-spacing:-.02em;line-h
 .top .lead{max-width:70ch;margin:0;color:#dcece6;font-size:17px}
 .top .lead b{color:#fff}
 .catena{list-style:none;margin:30px 0 0;padding:0;display:grid;column-gap:56px}
-@media(min-width:1000px){.catena{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(6,auto)}}
+@media(min-width:1000px){.catena{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(8,auto)}.catena.ca{grid-template-rows:repeat(4,auto)}}
+.top h2.parteh{font:700 15px 'Inter Tight',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#c8f07a;margin:34px 0 0}
+.top h2.parteh+.catena{margin-top:16px}
+.parte{margin:72px 0 0;padding:18px 0 14px;border-top:3px solid var(--band);font:700 clamp(24px,3vw,30px) 'Inter Tight',sans-serif;letter-spacing:-.02em;scroll-margin-top:16px}
+.parte:first-child{margin-top:0}
+.parte span{display:block;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--acc);margin-bottom:4px}
+.toc .tp{font:700 12px 'Inter Tight',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);padding:14px 6px 4px}
+.toc .tp:first-child{padding-top:0}
 .catena li{display:grid;grid-template-columns:36px minmax(0,1fr);column-gap:14px;position:relative}
 .catena li::after{content:"";position:absolute;left:17px;top:38px;bottom:2px;width:2px;background:rgba(200,240,122,.4)}
 .catena li:last-child::after{display:none}
@@ -66,7 +74,7 @@ h1,h2,h3{font-family:'Inter Tight',Inter,sans-serif;letter-spacing:-.02em;line-h
 main{max-width:980px}
 /* sezioni e testo */
 section{margin-top:64px;scroll-margin-top:16px}
-section:first-child{margin-top:0}
+section:first-child,.parte+section{margin-top:0}
 .sh{border-bottom:1px solid var(--rule);padding-bottom:12px;margin-bottom:20px}
 .num{display:inline-block;background:var(--num);color:light-dark(#00463c,#cfeaa0);font:700 13px 'Inter Tight',sans-serif;padding:2px 10px;border-radius:999px;margin-bottom:8px}
 section h2{font-size:clamp(26px,3.2vw,34px);margin:0;text-wrap:balance}
@@ -147,12 +155,35 @@ details>div{margin-top:4px;padding:8px 12px;background:var(--tint);border-radius
 <body>
 
 <header class="top"><div class="in">
-<h1>La teoria del SAC</h1>
-<p class="lead">Il Soft Actor-Critic del tuo progetto, in quindici passi. Il passo 0 dice qual è il problema: che cosa vede l'agente,
-che cosa fa, da che cosa impara. Dall'1 al 13 si costruisce l'algoritmo, e ogni passo risolve il problema lasciato aperto da quello
-prima: <b>questo, perché quello, quindi quest'altro</b>. Il 14 dice come si usa l'actor allenato. Qui sotto c'è la catena intera. Ogni
-anello porta alla sua sezione, e la frase in verde è il motivo per cui serve l'anello successivo. Qui non si scrive codice: il codice si
-scrive in «Costruiamo il SAC».</p>
+<h1>La teoria: l'ammettenza e il SAC</h1>
+<p class="lead">Il tuo progetto, in due parti. La <b>parte A</b> è il controllore che hai costruito per primo: perché un'ammettenza,
+quale equazione risolve, come si comporta sul tessuto, con la pelle che si muove e con il ritardo, e che cosa non riesce a fare. La
+<b>parte B</b> è il Soft Actor-Critic che gli gira due manopole, in quindici passi: il passo 0 dice che cosa vede l'agente, che cosa
+fa e da che cosa impara; dall'1 al 13 si costruisce l'algoritmo; il 14 dice come si usa l'actor allenato. È la versione finale, quella
+del training t5: costo compresso, Huber loss nei critic, obiettivo di entropia −3. Ogni passo risolve il problema lasciato aperto
+da quello prima: <b>questo, perché quello, quindi quest'altro</b>. Qui sotto ci sono le due catene; ogni anello porta alla sua
+sezione, e la frase in verde è il motivo per cui serve l'anello successivo. Qui non si scrive codice: il codice si scrive in
+«Costruiamo il SAC».</p>
+<h2 class="parteh">Parte A · il controllore ad ammettenza</h2>
+<ol class="catena ca">
+<li><span class="n">A1</span><div><a class="nodo" href="#a-problema"><span class="nome">Il problema</span><span class="m">5 N su una pelle che si muove</span></a>
+<p class="perche">La pelle si muove e la sua rigidezza non si conosce, <b>quindi</b> non si comanda una posizione: si comanda come rispondere alla forza.</p></div></li>
+<li><span class="n">A2</span><div><a class="nodo" href="#a-catena"><span class="nome">La catena</span><span class="m">forza → v_{in} → q̇ → τ</span></a>
+<p class="perche">Il robot esegue la velocità chiesta, <b>quindi</b> all'ammettenza resta da calcolare un numero solo, v<sub>in</sub>.</p></div></li>
+<li><span class="n">A3</span><div><a class="nodo" href="#a-equazione"><span class="nome">L'equazione</span><span class="m">M_d·v̇ + B_d·v = e_F</span></a>
+<p class="perche">A regime l'errore è zero, ma quanto in fretta ci si arriva dipende dal tessuto, <b>quindi</b> si chiude l'anello con la pelle.</p></div></li>
+<li><span class="n">A4</span><div><a class="nodo" href="#a-tessuto"><span class="nome">Sul tessuto</span><span class="m">B_{nom} = 2·√(M_d·K̂)</span></a>
+<p class="perche">B è tarato su una rigidezza sola e la pelle non sta ferma, <b>quindi</b> bisogna vedere quanto si sbaglia quando si muove.</p></div></li>
+<li><span class="n">A5</span><div><a class="nodo" href="#a-pelle"><span class="nome">La pelle che si muove</span><span class="m">e_F ≈ B_d·ż</span></a>
+<p class="perche">Meno B vuol dire meno errore, ma B tiene stabile l'anello, <b>quindi</b> entra in gioco il ritardo.</p></div></li>
+<li><span class="n">A6</span><div><a class="nodo" href="#a-ritardo"><span class="nome">Il ritardo</span><span class="m">τ_{max} ≈ 1.57·B_d/K_t</span></a>
+<p class="perche">L'anello regge i ritardi del training, <b>quindi</b> resta da dire come si arriva al contatto.</p></div></li>
+<li><span class="n">A7</span><div><a class="nodo" href="#a-contatto"><span class="nome">Prima del contatto</span><span class="m">K_d → 0, ρ → 1</span></a>
+<p class="perche">A contatto stabile parte la scansione, ed è lì che comincia l'episodio del SAC, <b>quindi</b> che cosa gli resta da fare.</p></div></li>
+<li><span class="n">A8</span><div><a class="nodo" href="#a-sac"><span class="nome">Le due manopole</span><span class="m">B_d(a_B), F_{add}(a_F)</span></a>
+<p class="perche">Un B fisso è un compromesso uguale per tutti, <b>quindi</b> lo si fa regolare a un agente: la parte B.</p></div></li>
+</ol>
+<h2 class="parteh">Parte B · il SAC</h2>
 <ol class="catena">
 <li><span class="n">0</span><div><a class="nodo" href="#problema"><span class="nome">Il problema</span><span class="m">s: 54 numeri, a: 2 manopole, r: −costo</span></a>
 <p class="perche">A ogni passo arriva una reward, <b>quindi</b> bisogna dire che cosa deve ottenere l'agente in tutto.</p></div></li>
@@ -165,8 +196,8 @@ scrive in «Costruiamo il SAC».</p>
 <li><span class="n">4</span><div><a class="nodo" href="#reti"><span class="nome">Le reti</span><span class="m">(s, a) → 256 → 256 → Q</span></a>
 <p class="perche">Le reti partono con pesi a caso. Per insegnare ai critic serve un bersaglio, <b>quindi</b> si calcola il lato destro di Bellman.</p></div></li>
 <li><span class="n">5</span><div><a class="nodo" href="#y"><span class="nome">Il voto giusto y</span><span class="m">y = r + γ(1 − d)[min ~Q − α·log π]</span></a>
-<p class="perche">Con un'etichetta per ogni riga, allenare un critic è una regressione, <b>quindi</b> si scrive l'errore quadratico.</p></div></li>
-<li><span class="n">6</span><div><a class="nodo" href="#loss-q"><span class="nome">La loss dei critic</span><span class="m">L_Q = media (Q − y)^2</span></a>
+<p class="perche">Con un'etichetta per ogni riga, allenare un critic è una regressione, <b>quindi</b> si sceglie come misurare l'errore.</p></div></li>
+<li><span class="n">6</span><div><a class="nodo" href="#loss-q"><span class="nome">La loss dei critic</span><span class="m">L_Q = media huber(Q − y)</span></a>
 <p class="perche">La loss è un numero solo, e i pesi da spostare sono 161 282. <b>Quindi</b> serve, per ogni peso, la direzione: il gradiente.</p></div></li>
 <li><span class="n">7</span><div><a class="nodo" href="#gradiente"><span class="nome">Il gradiente</span><span class="m">θ ← θ − lr·∂L/∂θ</span></a>
 <p class="perche">Lo stesso passo per tutti i pesi va male: i gradienti hanno scale diverse e sono rumorosi. <b>Quindi</b> si usa Adam.</p></div></li>
@@ -181,18 +212,28 @@ scrive in «Costruiamo il SAC».</p>
 <li><span class="n">12</span><div><a class="nodo" href="#target"><span class="nome">I target</span><span class="m">~θ ← 0.995·~θ + 0.005·θ</span></a>
 <p class="perche">Ci sono tutti i pezzi, <b>quindi</b> li si monta in un aggiornamento, e l'aggiornamento nel training.</p></div></li>
 <li><span class="n">13</span><div><a class="nodo" href="#update"><span class="nome">Tutto insieme</span><span class="m">gioca → memoria → aggiorna</span></a>
-<p class="perche">700 000 passi giocati e circa 690 000 aggiornamenti. Resta da dire come si usa l'actor, <b>quindi</b> si passa al robot.</p></div></li>
+<p class="perche">1 000 000 di passi giocati e circa 990 000 aggiornamenti. Resta da dire come si usa l'actor, <b>quindi</b> si passa al robot.</p></div></li>
 <li><span class="n">14</span><div><a class="nodo" href="#uso"><span class="nome">Dall'actor al robot</span><span class="m">a = tanh(μ(s))</span></a>
 <p class="perche">Il centro della nuvola, ogni 10 ms, dalle sole misure. Poi si passa al codice.</p></div></li>
 </ol>
 </div></header>
 
 <nav class="nav" aria-label="Sezioni">
-<a href="#problema">0 Il problema</a><a href="#obiettivo">1 Obiettivo</a><a href="#q-e-v">2 Q, V e Bellman</a><a href="#calcolo-v">3 Calcolare V</a><a href="#reti">4 Le reti</a><a href="#y">5 Il voto giusto</a><a href="#loss-q">6 Loss Q</a><a href="#gradiente">7 Gradiente</a><a href="#adam">8 Adam</a><a href="#flusso-critic">9 Passo dei critic</a><a href="#loss-pi">10 Loss π</a><a href="#loss-alpha">11 Temperatura</a><a href="#target">12 Target</a><a href="#update">13 Tutto insieme</a><a href="#uso">14 Al robot</a><a href="#riassunto">Riassunto</a><a href="#simboli">Simboli</a><a href="#ripasso">Ripasso</a>
+<a href="#a-problema">A1 Il problema</a><a href="#a-catena">A2 La catena</a><a href="#a-equazione">A3 L'equazione</a><a href="#a-tessuto">A4 Sul tessuto</a><a href="#a-pelle">A5 La pelle</a><a href="#a-ritardo">A6 Il ritardo</a><a href="#a-contatto">A7 Il contatto</a><a href="#a-sac">A8 Le manopole</a><a href="#problema">0 Il problema RL</a><a href="#obiettivo">1 Obiettivo</a><a href="#q-e-v">2 Q, V e Bellman</a><a href="#calcolo-v">3 Calcolare V</a><a href="#reti">4 Le reti</a><a href="#y">5 Il voto giusto</a><a href="#loss-q">6 Loss Q</a><a href="#gradiente">7 Gradiente</a><a href="#adam">8 Adam</a><a href="#flusso-critic">9 Passo dei critic</a><a href="#loss-pi">10 Loss π</a><a href="#loss-alpha">11 Temperatura</a><a href="#target">12 Target</a><a href="#update">13 Tutto insieme</a><a href="#uso">14 Al robot</a><a href="#riassunto">Riassunto</a><a href="#simboli">Simboli</a><a href="#ripasso">Ripasso</a>
 </nav>
 
 <div class="main">
 <nav class="toc" aria-label="Indice"><ol>
+<li class="tp">Parte A · l'ammettenza</li>
+<li><a href="#a-problema"><span class="tl">A1</span>Il problema</a></li>
+<li><a href="#a-catena"><span class="tl">A2</span>La catena dei blocchi</a></li>
+<li><a href="#a-equazione"><span class="tl">A3</span>L'equazione</a></li>
+<li><a href="#a-tessuto"><span class="tl">A4</span>Sul tessuto</a></li>
+<li><a href="#a-pelle"><span class="tl">A5</span>La pelle che si muove</a></li>
+<li><a href="#a-ritardo"><span class="tl">A6</span>Il ritardo</a></li>
+<li><a href="#a-contatto"><span class="tl">A7</span>Prima del contatto</a></li>
+<li><a href="#a-sac"><span class="tl">A8</span>Le due manopole</a></li>
+<li class="tp">Parte B · il SAC</li>
 <li><a href="#problema"><span class="tl">0</span>Il problema, in termini di RL</a></li>
 <li><a href="#obiettivo"><span class="tl">1</span>Che cosa vuole il SAC</a></li>
 <li><a href="#q-e-v"><span class="tl">2</span>Q, V e Bellman</a></li>
@@ -213,6 +254,7 @@ scrive in «Costruiamo il SAC».</p>
 <li><a href="#ripasso"><span class="tl">·</span>Per ripassare</a></li>
 </ol></nav>
 <main>
+<!--@PARTE_A@-->
 
 <!-- ================================================================================ 0 -->
 <section id="problema">
@@ -223,7 +265,7 @@ scrive in «Costruiamo il SAC».</p>
 riceve un voto numerico, la <b>reward</b>, e si ritrova in una situazione nuova. Prima di qualsiasi formula, ecco che cosa sono questi
 pezzi nel tuo progetto.</p>
 <h3>Il passo: 10 ms</h3>
-<p>Sotto c'è il controllore ad ammettenza, che gira a 1 kHz: un passo di simulazione ogni millisecondo. L'agente decide più piano,
+<p>Sotto c'è il controllore ad ammettenza della parte A, che gira a 1 kHz: un passo di simulazione ogni millisecondo. L'agente decide più piano,
 ogni 10 ms (100 Hz): un <b>passo di policy</b> sono 10 passi di simulazione. In questa pagina «passo», senza altro, vuol dire sempre un
 passo di policy.</p>
 <h3>L'azione a: due manopole</h3>
@@ -253,7 +295,7 @@ una volta scelta l'azione. È la <b>proprietà di Markov</b>: il futuro dipende 
 Tutto il SAC, a partire da Bellman, si regge su questa ipotesi.</p>
 <p>Una sola misura di forza non è uno stato, perché due cose restano nascoste. La <b>rigidezza</b> del tessuto cambia da paziente a
 paziente e da punto a punto. Il <b>ritardo</b> fra sensore e motore cambia da un episodio all'altro. Con la stessa forza misurata
-adesso, un tessuto morbido e uno rigido, o un ritardo di 2 ms e uno di 10 ms, rispondono in modo diverso nei prossimi 10 ms.</p>
+adesso, un tessuto morbido e uno rigido, o un ritardo di 2 ms e uno di 7 ms, rispondono in modo diverso nei prossimi 10 ms.</p>
 <p>La finestra degli ultimi 0.5 s serve a questo: da come la forza ha risposto alle azioni recenti (per questo c'è anche l'azione
 precedente), la rete può <i>dedurre</i> quanto è rigido il tessuto e quanto è grande il ritardo. Non è uno stato perfetto, ma ci si
 avvicina abbastanza. Per questo nella teoria s si chiama «stato», sapendo che è un'osservazione con dentro un pezzo di storia.</p>
@@ -267,21 +309,60 @@ il costo. Il costo ha cinque termini, ognuno calcolato sui 10 ms del passo appen
 <tr><td>$c_{err}$ errore</td><td>la media di $(F_{des} − F_{vera})^2$, con la forza divisa per 0.1 N</td><td class="n">1</td></tr>
 <tr><td>$c_{over}$ sovrappressione</td><td>solo la parte di forza sopra $F_{des}$, al quadrato, con la stessa scala. Si somma all'errore: premere troppo si paga due volte, perché fa male al paziente</td><td class="n">1</td></tr>
 <tr><td>$c_{osc}$ oscillazione</td><td>la media di $(dF_{vera}/dt)^2$, con la derivata divisa per 5 N/s</td><td class="n">0.1</td></tr>
-<tr><td>$c_{da}$ scatti</td><td>$(a − a_{prima})^2$, sommato sulle due manopole: girarle di colpo costa</td><td class="n">0.1</td></tr>
+<tr><td>$c_{da}$ scatti</td><td>$(a − a_{prima})^2$, sommato sulle due manopole: girarle di colpo costa. Era 0.1 nel primo training: gli scatti pesavano circa l'1 % e con 10 ms di ritardo l'actor vibrava a 7–13 Hz</td><td class="n">1</td></tr>
 <tr><td>$c_{loss}$ perdita di contatto</td><td>la frazione dei 10 ms in cui la forza vera è sotto 1 N</td><td class="n">10</td></tr>
 </tbody></table></div>
-<div class="f"><span class="m">r = −( c_{err} + c_{over} + 0.1·c_{osc} + 0.1·c_{da} + 10·c_{loss} )</span>
-<span class="nota">con contatto stabile e forza giusta r è vicino a 0; ogni difetto la rende più negativa</span></div>
+<div class="f"><span class="m">costo = c_{err} + c_{over} + 0.1·c_{osc} + c_{da} + 10·c_{loss}</span>
+<span class="nota">con contatto stabile e forza giusta il costo è vicino a 0; ogni difetto lo fa crescere</span></div>
 <div class="prosa">
-<p><b>Forza vera, non misurata.</b> L'osservazione usa la forza misurata, con ritardo e rumore. La reward usa la forza <b>vera</b> della
+<p><b>Forza vera, non misurata.</b> L'osservazione usa la forza misurata, con ritardo e rumore. Il costo usa la forza <b>vera</b> della
 simulazione. Si può fare perché la reward serve solo durante il training, in simulazione: dice all'agente com'è andata davvero. Sul
 robot la reward non serve più, e l'actor guarda solo le misure (passo 14).</p>
+<h3>Dal costo alla reward: il costo compresso</h3>
+<p><b>Che cosa vogliamo.</b> Una reward che ordini i passi come il costo (più costo, reward più bassa) e che lasci distinguere fra loro
+anche i passi calmi, dove l'errore si misura in decine di millinewton.</p>
+<p><b>L'idea ovvia non regge.</b> La scelta naturale è $r = −costo$, ed è quella usata fino al t4. Con gli eventi d'esame del t5 un passo
+può costare quattro o cinque ordini di grandezza più di un passo calmo. Con l'ammettenza sola, su 22 esami: in un episodio calmo il passo
+peggiore costa 6; con tosse, singhiozzo e irrigidimento insieme un passo costa 33 000 (quasi tutto oscillazione: $dF/dt$ al
+quadrato). Il primo lancio del t5 è stato fermato a circa 150 000 passi: la loss dei critic era a 10 800 e saliva (nel t4, 11), α
+andava verso 1, e l'errore negli episodi calmi era passato da 30 a 134 mN. Pochi passi enormi, spesso inevitabili, comandavano
+tutto.</p>
+<p><b>La regola.</b> Lasciare i costi piccoli quasi come sono, far crescere piano quelli enormi, e non appiattire mai: un passo peggiore
+deve restare un po' peggiore. Un taglio (ogni costo sopra una soglia vale la soglia) appiattirebbe: oltre la soglia tutti i passi
+sarebbero uguali. Serve una curva che sia una retta all'inizio e poi si pieghi senza mai diventare orizzontale: il logaritmo.</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">r = −C·log(1 + costo/C)        C = 20</span></div><div class="cm"><b>la reward del t5</b>; <code>C_COST</code> in <code>sac_env.py</code>, il costo grezzo resta in <code>info["cost"]</code></div></div>
+<div class="r"><div class="fx"><span class="m">costo ≪ C:   log(1 + x) ≈ x   ⟹   r ≈ −costo</span></div><div class="cm"><b>i passi piccoli</b> restano quasi come prima</div></div>
+<div class="r fin"><div class="fx"><span class="m">dr/dcosto = −1 / (1 + costo/C)</span></div><div class="cm"><b>la pendenza</b>: −1 per i costi piccoli, circa −C/costo per quelli grandi. Piccola, ma mai zero</div></div>
+</div>
+<div class="tabw"><table class="tab">
+<thead><tr><th>costo del passo</th><th class="n">1</th><th class="n">5</th><th class="n">20</th><th class="n">100</th><th class="n">1000</th><th class="n">33 000</th></tr></thead>
+<tbody>
+<tr><td>reward compressa (cambiata di segno)</td><td class="n">0.98</td><td class="n">4.46</td><td class="n">13.9</td><td class="n">35.8</td><td class="n">78.6</td><td class="n">148</td></tr>
+<tr><td>pendenza</td><td class="n">0.95</td><td class="n">0.80</td><td class="n">0.50</td><td class="n">0.17</td><td class="n">0.02</td><td class="n">0.001</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p>Sugli stessi 22 episodi: gli episodi calmi restano praticamente uguali (ritorni −257 e −511 contro −258 e −538), il passo peggiore
+degli esami passa da −33 000 a −145, e i ritorni degli esami stanno fra −600 e −7 600 invece di arrivare a −78 000. <b>C = 20</b> è
+una scelta: abbastanza grande da lasciare quasi intatti i passi calmi (sotto 5 la differenza è al massimo l'11 %), abbastanza piccola
+da schiacciare i picchi. L'accordo era di alzarlo se alla fine il t5 avesse perso contro l'ammettenza su qualche famiglia di eventi:
+non è successo.</p>
+<p>Due conseguenze. Le misure dei confronti (errore rms, picchi, vibrazione) non dipendono dalla reward e restano confrontabili; i
+ritorni del t5 invece no. E la compressione da sola non è bastata: i passi d'esame, anche compressi, valgono fino a un centinaio di
+volte un passo calmo, e questo pesa ancora sui critic. Il resto lo fa la loss del passo 6.</p>
+</div>
+<div class="prosa">
 <h3>L'episodio</h3>
-<p>A ogni episodio si estrae un paziente nuovo: rigidezza anteriore fra 410 e 560 N/m, laterale fra 620 e 1000 N/m, un ritardo fra
-circa 1 e 11 ms, e dei sussulti a caso (spostamenti improvvisi della pelle di qualche millimetro), sopra il respiro, che dura 4 s. Il
-robot scende e prende contatto con il controllore normale. Quando parte la scansione lungo la diagonale comincia l'episodio vero:
-27 s, cioè 2700 passi. Poi l'episodio viene <b>troncato</b> per tempo. Non c'è un «game over»: l'episodio non <i>termina</i> mai da
-solo, e la differenza conta al passo 2.</p>
+<p>A ogni episodio si estrae un paziente: uno dei quattro profili misurati sull'addome, con la stessa probabilità (a riposo 410–560 N/m
+davanti e 620–1000 ai lati; rilassato 240–340; attivato 1080–1430; contratto 1600–2200). Poi un ritardo fra 1.3 e 7 ms, e gli
+eventi. Nel 30 % degli episodi c'è solo un respiro tranquillo con qualche sussulto: è l'episodio <b>calmo</b>, perché l'actor non
+peggiori dove l'ammettenza va già bene. Nel 70 % c'è un <b>esame</b>: ogni famiglia di eventi (sussulti, tosse, singhiozzo, battito,
+si sposta, si ritrae, trasalimento, apnea, irrigidimento) compare con la sua probabilità, sempre almeno una, con tempi e ampiezze a
+caso; con l'irrigidimento la rigidezza cambia durante l'episodio. Tutto a caso a ogni reset, perché l'actor non impari niente a
+memoria. Il robot scende e prende contatto con il controllore normale (parte A, A7). Quando parte la scansione lungo la diagonale
+comincia l'episodio vero: 27 s, cioè 2700 passi. Poi l'episodio viene <b>troncato</b> per tempo. Non c'è un «game over»: l'episodio
+non <i>termina</i> mai da solo, e la differenza conta al passo 2.</p>
 <h3>La policy: una nuvola, non un'azione</h3>
 <p>La regola con cui l'agente sceglie si chiama <b>policy</b> e si scrive π. Nel SAC la policy è una rete neurale, l'<b>actor</b>, e non
 dà un'azione: dà una <b>nuvola</b> di azioni possibili, da cui se ne pesca una. Per ognuna delle due manopole la rete calcola un centro
@@ -293,7 +374,7 @@ un'azione precisa si scrive $π(a|s)$, e che cosa sia una densità lo dice il pa
 azioni diverse; quando lo si usa davvero si prende il centro della nuvola (passo 14).</p>
 <h3>Come impara: la memoria e il mucchio</h3>
 <p>Ogni passo giocato diventa una <b>riga</b> della memoria: (s, a, r, s′, d). s′ è l'osservazione dopo il passo, d vale 1 se
-l'episodio è <i>terminato</i> (da noi è sempre 0). La memoria tiene fino a un milione di righe, e il tuo training ne scrive 700 000:
+l'episodio è <i>terminato</i> (da noi è sempre 0). La memoria tiene fino a un milione di righe, e il training t5 ne scrive esattamente un milione:
 non se ne butta mai nessuna. Per imparare, a ogni passo si pescano a caso 256 righe, un <b>mucchio</b>, e si aggiornano le reti su
 quelle; i = 1 … 256 è l'indice di riga del mucchio.</p>
 <p>Il resto della pagina spiega che cosa vuol dire «aggiornare le reti». Il SAC ne ha di due tipi: l'actor, che sceglie, e due
@@ -381,7 +462,7 @@ della nuvola:</p>
 <div class="prosa">
 <p>La formula dell'entropia di una gaussiana è ½·ln(2·3.1416·e·σ²), e 2·3.1416·e = 17.08. Qui 3.1416 è pi greco, che non ha niente a
 che fare con la policy π: per questo è scritto in cifre. Un'entropia negativa ha senso, e infatti l'obiettivo di entropia del passo 11
-è −2.</p>
+è negativo: −2 per la regola standard, −3 nel tuo training.</p>
 <p>Sulla carta l'integrale è la definizione esatta, ma <b>non si calcola</b>. Per una gaussiana pura c'è la formula della tabella, ma la
 nostra nuvola passa nella tanh (qui sotto), e per lei una formula chiusa non c'è. Si potrebbe approssimare a pezzetti, su una griglia
 di azioni, ma costerebbe un calcolo per ogni pezzetto, per ogni stato, a ogni aggiornamento.</p>
@@ -421,7 +502,7 @@ si fa una pescata.</li>
 <h3>La nostra nuvola: due azioni e la tanh</h3>
 <p><b>Due azioni.</b> L'actor pesca $a_B$ e $a_F$ ognuna dalla sua gaussiana, indipendenti l'una dall'altra. Per pescate indipendenti
 la densità della coppia è il prodotto delle due densità, quindi il log π della coppia è la <b>somma</b> dei due log π, e anche le
-entropie si sommano. Ecco perché l'obiettivo di entropia è −2: −1 per azione.</p>
+entropie si sommano. Ecco perché la regola standard per l'obiettivo di entropia è −2: −1 per azione (perché nel t5 è −3 lo dice il passo 11).</p>
 <p><b>La tanh deforma la densità.</b> La gaussiana dà u, e l'azione è a = tanh(u). Ma la tanh non sposta i punti in modo uniforme:
 vicino a zero li lascia quasi dove sono, vicino ai bordi li schiaccia. Un pezzetto largo du intorno a u finisce in un pezzetto largo
 da = (1 − tanh²(u))·du. Le pescate sono le stesse prima e dopo, quindi la probabilità del pezzetto è la stessa: le due aree sono
@@ -791,13 +872,14 @@ diventato un problema di regressione.</p>
 <!-- ================================================================================ 6 -->
 <section id="loss-q">
 <header class="sh"><span class="num">6</span><h2>La loss dei critic</h2>
-<p class="sub">una regressione: la previsione Q contro l'etichetta y, con l'errore quadratico medio</p></header>
+<p class="sub">una regressione: la previsione Q contro l'etichetta y. Prima l'errore quadratico, poi perché nel t5 è diventato la Huber</p></header>
 <div class="prosa">
-<p>Per ogni riga i del mucchio si misura quanto il critic è lontano dalla sua etichetta, si eleva al quadrato e si fa la media sulle
-256 righe. Si fa per tutti e due i critic, e si sommano le due medie:</p>
+<p>Per ogni riga i del mucchio si misura quanto il critic è lontano dalla sua etichetta, $Q_1(s_i, a_i) − y_i$, lo si passa in una
+funzione che dice quanto costa quell'errore, e si fa la media sulle 256 righe. Si fa per tutti e due i critic, e si sommano le due
+medie. Resta da scegliere la funzione. Si parte da quella standard, l'errore al quadrato.</p>
 </div>
 <div class="f"><span class="m">L_Q = (1/256)·Σ_i (Q_1(s_i, a_i) − y_i)^2 + (1/256)·Σ_i (Q_2(s_i, a_i) − y_i)^2</span>
-<span class="nota">in breve: $L_Q = media (Q_1 − y)^2 + media (Q_2 − y)^2$, con la media sulle 256 righe del mucchio</span></div>
+<span class="nota">in breve: $L_Q = media (Q_1 − y)^2 + media (Q_2 − y)^2$, con la media sulle 256 righe del mucchio. È la MSE, il default di <code>train_sac.py</code></span></div>
 <div class="anat" role="group" aria-label="Un termine della loss dei critic">
 <div class="op">(</div>
 <div class="pz stim"><span class="m">Q_1(s_i, a_i)</span><span class="lb">la previsione: calcolata con il gradiente, si muoverà</span></div>
@@ -829,7 +911,7 @@ andrebbe verso la mediana, che non è quello che dice Bellman.</p>
 <p>Quanto spinge ogni riga, e in che verso? Lo dice la derivata della loss rispetto alla previsione di quella riga:</p>
 </div>
 <div class="f"><span class="m">∂L_Q / ∂Q_1(s_i, a_i) = (2/256)·(Q_1(s_i, a_i) − y_i)</span>
-<span class="nota">positiva se il critic vota troppo alto, negativa se vota troppo basso; grande se sbaglia di molto</span></div>
+<span class="nota">positiva se il critic vota troppo alto, negativa se vota troppo basso; e <b>proporzionale all'errore</b>: grande se sbaglia di molto</span></div>
 <div class="prosa">
 <p>Un mucchio piccolo, di 3 righe invece di 256, per vedere i numeri:</p>
 </div>
@@ -842,7 +924,47 @@ andrebbe verso la mediana, che non è quello che dice Bellman.</p>
 </tbody></table></div>
 <div class="prosa">
 <p>La loss di $Q_1$ è la media dei quadrati, (0.04 + 0.25 + 0)/3 ≈ 0.097: un numero solo. Ma dentro quel numero ogni riga porta la sua
-richiesta, con il suo verso e la sua forza. Il passo 7 spiega come queste richieste arrivano ai pesi.</p>
+richiesta, con il suo verso e la sua forza.</p>
+<h3>Il problema del t5: poche righe enormi comandano</h3>
+<p>Il segnale è proporzionale all'errore. Una riga che sbaglia di 50 spinge 250 volte più forte di una che sbaglia di 0.2, e il passo
+di Adam va dove spingono le righe più forti. Nel t5 è proprio quello che succedeva. Anche con il costo compresso (passo 0) un passo
+d'esame vale fino a un centinaio di volte un passo calmo: le y delle righe d'esame sono grandi e ballano molto, i critic sbagliano di
+molto proprio lì, e quegli errori si prendono il gradiente. Le piccole differenze fra un'azione e l'altra nei passi calmi, dove si
+decidono le decine di millinewton, si perdono.</p>
+<p><b>Misurato.</b> In tutti e tre i lanci del t5 con l'errore quadratico, l'errore negli episodi calmi si è fermato a circa 40 mN già
+dopo 50 000 passi (il t4, allo stesso punto, era a 28 e scendeva). α saliva senza trovare un equilibrio e la loss dei critic con lui;
+abbassare l'obiettivo di entropia a −3 (passo 11) ha rallentato la salita ma non l'ha fermata. α era il sintomo, i critic la causa.</p>
+<p><b>La regola che serve.</b> Per gli errori piccoli, tenere l'errore al quadrato: lì il minimo sta nella media, come vuole Bellman.
+Per quelli grandi, non lasciare che una riga spinga più di un tanto. Come per la temperatura, conviene scrivere prima il segnale che si
+vuole e poi ricavare la loss che lo dà:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">segnale(x) = x   se |x| ≤ 1        segnale(x) = ±1   se |x| > 1</span></div><div class="cm"><b>voglio</b> questo segnale, con x = Q − y: proporzionale sotto 1, tagliato a ±1 sopra</div></div>
+<div class="r"><div class="fx"><span class="m">huber(x) = ½·x^2   se |x| ≤ 1</span></div><div class="cm"><b>integro</b> il primo pezzo: una parabola, la cui derivata è x</div></div>
+<div class="r"><div class="fx"><span class="m">huber(x) = |x| − ½   se |x| > 1</span></div><div class="cm"><b>integro</b> il secondo: una retta di pendenza ±1. Il −½ la attacca alla parabola senza scalino in x = ±1</div></div>
+<div class="r fin"><div class="fx"><span class="m">L_Q = media huber(Q_1 − y) + media huber(Q_2 − y)</span></div><div class="cm"><b>la loss dei critic del t5</b>. Nel codice <code>F.smooth_l1_loss</code>, che con la soglia di default (1) è proprio la Huber</div></div>
+</div>
+<div class="prosa">
+<p>Lo stesso mucchio di prima, con una quarta riga che sbaglia di 50, come una riga d'esame:</p>
+</div>
+<div class="tabw"><table class="tab">
+<thead><tr><th class="n">errore Q − y</th><th class="n">segnale con l'errore al quadrato, 2·x</th><th class="n">segnale con la Huber</th><th>che cosa cambia</th></tr></thead>
+<tbody>
+<tr><td class="n">−0.2</td><td class="n">−0.4</td><td class="n">−0.2</td><td rowspan="3">sotto 1 la Huber è la metà del quadrato: stesso verso, stesse proporzioni fra le righe</td></tr>
+<tr><td class="n">+0.5</td><td class="n">+1.0</td><td class="n">+0.5</td></tr>
+<tr><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+<tr><td class="n">+50</td><td class="n">+100</td><td class="n">+1</td><td>con il quadrato questa riga sola spinge 70 volte più delle altre tre insieme; con la Huber spinge quanto due volte la seconda riga</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p><b>Il prezzo.</b> Per una riga che sbaglia di più di 1 la Huber si comporta come l'errore assoluto, e l'errore assoluto porta verso
+la mediana, non verso la media. Finché i critic sbagliano di molto, quindi, le righe enormi tirano meno di quanto direbbe Bellman. Ma
+man mano che imparano quasi tutte le righe scendono sotto 1, e lì la Huber è ancora l'errore al quadrato (diviso per 2, e il 2 lo
+assorbe Adam, passo 8). È un compromesso: si rinuncia a un po' di esattezza sulle righe rare ed enormi per non perdere il calmo.</p>
+<p><b>Misurato.</b> Fra 50 000 e 300 000 passi, con la Huber: α fermo fra 0.06 e 0.08, la loss dell'actor stabile, l'errore sul calmo
+21–24 mN. Con l'errore quadratico, nello stesso tratto: α da 0.11 a 0.28 e in salita, calmo a 38–45 mN. Alla fine il t5 è il primo
+actor migliore del t4 sull'esame addominale (meglio su 9 famiglie di eventi su 10, pari sull'ultima). Fra le tre correzioni del t5
+(costo compresso, Huber, obiettivo −3) è stata quella decisiva. Una conseguenza pratica: i valori di <code>loss_q</code> nel
+registro non si confrontano fra un lancio con la Huber e uno con l'errore al quadrato.</p>
 <h3>Perché funziona: le reward viaggiano all'indietro</h3>
 <p>Ogni aggiornamento porta l'informazione di una reward vera indietro di <b>un</b> passo: la r della riga entra in Q(s, a). Al giro
 dopo, quando (s, a) fa da s′ per una riga precedente, quel voto corretto entra nella y di quella riga, e così via. Ripetuto centinaia di

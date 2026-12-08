@@ -20,7 +20,7 @@ descrive ancora `guida.html`) ci sono due file, spiegati riga per riga nella par
 |---|---|
 | la guida lineare (livelli 3–17) | `studio_sac/costruiamo_il_sac.html` |
 | la guida di prima (livelli 0–2, 16, R1–R3) | `studio_sac/guida.html` |
-| la teoria: equazioni, gradiente e Adam, il flusso di un aggiornamento | `studio_sac/teoria_sac.html` |
+| la teoria: parte A l'ammettenza (equazione, smorzamento critico, pelle che si muove, ritardo, contatto), parte B il SAC nella versione finale t5 (costo compresso, Huber, entropia −3) | `studio_sac/teoria_sac.html` |
 | la verifica di un livello (dalla cartella del progetto) | `./studio_sac/verifica N` (N da 1 a 17) |
 | la soluzione completa: guardala solo da bloccato, con `diff` | `studio_sac/soluzione/` |
 | gli scheletri originali dei quattro file nuovi | `studio_sac/scheletri/` |
@@ -32,6 +32,20 @@ più le modifiche del livello 2 a `admittance_control.py` e `tissue.py`.
 
 Python: `PY=~/Scrivania/Robotics/ppo-minecraft/venv/bin/python` (l'unico venv con MuJoCo, PyTorch e Gymnasium).
 Su un altro PC: `pip install -r requirements.txt`; il modello del Panda è già nel repo (`mujoco_menagerie/franka_emika_panda`).
+
+**Il training finale, t5 (aggiunto l'8 dicembre).** Le guide `costruiamo_il_sac.html` e `guida.html` costruiscono il codice
+come era al t1. Le modifiche venute dopo sono spiegate nella teoria (`teoria_sac.html`, passi 0, 6 e 11) e scritte nel
+`REGISTRO_TRAINING.md`; nel codice stanno qui:
+- `sac_env.py`: `W_DA = 1` (riga 41, era 0.1), `C_COST = 20` (riga 43) e la reward compressa `-C_COST * np.log1p(cost / C_COST)` (riga 159);
+- `sac.py`: `target_entropy` (riga 116) e `loss_q_fn` (riga 118: MSE o Huber, `F.smooth_l1_loss`), usata in `aggiorna_critic` (riga 141);
+- `train_sac.py`: le opzioni `--target-entropy` e `--critic-loss` (righe 37–38);
+- `tissue.py`: `randomize_profile` (i 4 profili misurati, dal t4) e `randomize_esame` (gli eventi d'esame del t5).
+
+Il comando del t5: `python train_sac.py --steps 1000000 --seed 0 --target-entropy -3 --critic-loss huber --out out_sac/v5_1M_esame_s0`.
+
+## Per chi rigenera la teoria (`_officina/teoria/`)
+- `python3 build.py` monta `parte1.html` + `parte2.html` e mette `parte_a.html` (l'ammettenza) al posto del segnaposto
+  `<!--@PARTE_A@-->`; controlla i tag e i link interni e scrive `../../teoria_sac.html`.
 
 ## Per chi rigenera la guida lineare (`_officina/lineare/`)
 - `python3 build.py` parte dagli scheletri, applica i passi di `c_a.py`, `c_b.py`, `c_c.py` uno dopo l'altro; `c_d.py` (il
