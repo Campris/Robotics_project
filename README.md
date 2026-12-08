@@ -44,7 +44,11 @@ scaricare né allenare nulla per vedere i risultati. Tutti i comandi vanno lanci
 `prova_sac.py` gioca **lo stesso episodio due volte**: prima con l'ammettenza sola, poi con l'actor. Stesso paziente,
 stesso ritardo, stessi eventi, stesso rumore del sensore: cambia solo chi sceglie l'azione. Con `--viewer` si apre la
 finestra MuJoCo: la punta della sonda è **verde** se la forza vera è entro 1 N da 5 N, **gialla** altrimenti.
-Alla fine stampa errore RMS, picchi e tempo entro ±0.1 N delle due corse e salva un grafico in `out_sac/`.
+Alla fine stampa errore RMS, picchi e tempo entro ±0.1 N delle due corse e salva un grafico in `out_sac/`
+(`prova_<actor>_k<K>_d<ritardo>_<evento>.png`) con, in una figura sola:
+cosa fa il paziente sotto la sonda (pelle e rigidezza), la forza vera delle due corse attorno a 5 N,
+l'errore RMS su finestre di 1 s con evidenziato **dove e quando** vince chi (e per quale % del tempo),
+i quattro numeri dell'episodio a barre e lo zoom sul momento peggiore dell'ammettenza.
 Chiudere la finestra salta alla corsa successiva.
 
 ### Sequenza consigliata per la presentazione

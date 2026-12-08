@@ -15,6 +15,8 @@ Stesso seme e stesse options -> stesso paziente, stesso ritardo, stessi eventi, 
 l'unica differenza fra le due corse e' chi sceglie l'azione.
 Nella finestra la punta della sonda e' verde se la forza vera e' entro 1 N da 5 N, gialla altrimenti.
 Metriche sulla forza VERA del tessuto durante la scansione.
+Grafico (out_sac/prova_*.png): pelle e rigidezza sotto la sonda, forza vera delle due corse, errore RMS su 1 s
+(dove e quando vince chi), i quattro numeri a barre, zoom sul momento peggiore dell'ammettenza.
 """
 import argparse
 import time
@@ -74,27 +76,158 @@ def gioca(env, opzioni, agent=None, viewer=False):
                 under=float(env.F_DES - fn.min()), entro_01=float(100 * np.mean(np.abs(e) < 0.1)))
 
 
-def grafico(senza, con, titolo, path):
+def disturbo(env):
+    """Cosa fa il paziente sotto la sonda, ogni 10 ms dall'inizio della scansione: pelle [mm] e rigidezza [N/m].
+    Va chiamata subito dopo gioca(), prima del prossimo reset."""
+    sim = env.sim
+    t = np.asarray(sim.log["t"])
+    idx = np.arange(int(np.searchsorted(t, env.t_start)), len(t), 10)
+    x, y, zs = (np.asarray(sim.log[k]) for k in ("x", "y", "zs"))
+    pelle = 1000 * np.array([zs[i] - sim.tissue.geom.z0(x[i], y[i]) for i in idx])
+    st = sim.tissue.stiff
+    if getattr(st, "serie", None):            # scenari della serpentina: la rigidezza registrata durante la corsa
+        s = np.array(st.serie)
+        k = np.interp(t[idx], s[:, 0], s[:, 1])
+    else:
+        k = np.array([st(x[i], y[i], t[i]) for i in idx])
+    return dict(td=t[idx] - env.t_start, pelle=pelle, k=k)
+
+
+def rms_mobile(r, finestra=1.0):
+    """Errore RMS della forza vera su una finestra mobile di `finestra` secondi [mN] (forza a 1 kHz)."""
+    n = max(1, int(round(finestra / np.median(np.diff(r["t"])))))
+    e2 = (r["F_DES"] - r["fn"]) ** 2
+    return 1000 * np.sqrt(np.convolve(e2, np.ones(n) / n, mode="same"))
+
+
+def grafico(senza, con, nome, titolo, sottotitolo, path):
+    """Una figura: cosa fa il paziente, la forza vera, dove e quando vince chi, i numeri, lo zoom sul momento peggiore."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    fig, ax = plt.subplots(4, 1, figsize=(13, 11), sharex=True)
-    ax[0].plot(senza["t"], senza["fn"], color="tab:gray", lw=0.8, label=f"senza SAC  (e_rms {senza['e_rms']:.4f} N)")
-    ax[0].plot(con["t"], con["fn"], color="tab:blue", lw=0.8, label=f"con SAC  (e_rms {con['e_rms']:.4f} N)")
-    ax[0].axhline(con["F_DES"], color="k", ls="--", lw=0.8, label="F_DES")
-    ax[0].set_ylabel("forza vera [N]"); ax[0].legend(loc="upper right"); ax[0].set_title(titolo)
-    ax[1].plot(senza["t"], senza["F_DES"] - senza["fn"], color="tab:gray", lw=0.8, label="senza SAC")
-    ax[1].plot(con["t"], con["F_DES"] - con["fn"], color="tab:blue", lw=0.8, label="con SAC")
-    ax[1].axhline(0.0, color="k", lw=0.6); ax[1].set_ylabel("errore F_DES - F [N]"); ax[1].legend(loc="upper right")
-    ax[2].plot(senza["t"], senza["Bd"], color="tab:gray", lw=1.0, label="senza SAC (B_nom)")
-    ax[2].plot(con["t"], con["Bd"], color="tab:blue", lw=0.8, label="con SAC")
-    ax[2].set_ylabel("B_d [Ns/m]"); ax[2].legend(loc="upper right")
-    ax[3].plot(con["tp"], con["F_add"], color="tab:blue", lw=0.8, label="con SAC")
-    ax[3].axhline(0.0, color="tab:gray", lw=1.0, label="senza SAC")
-    ax[3].set_ylabel("F_add [N]"); ax[3].set_xlabel("tempo dall'inizio della scansione [s]"); ax[3].legend(loc="upper right")
-    for a in ax:
-        a.grid(alpha=0.3)
-    fig.tight_layout(); fig.savefig(path, dpi=110); plt.close(fig)
+    BG, INK, MUTED, GRID = "#F7F6F2", "#1B2430", "#5A6472", "#E3E1DA"
+    CA, CS = "#6B7785", "#E8762B"                  # ammettenza grigio-ardesia, SAC arancione
+    plt.rcParams.update({"font.size": 11, "axes.edgecolor": "#B9B6AD", "axes.labelcolor": MUTED, "xtick.color": MUTED,
+                         "ytick.color": MUTED, "figure.facecolor": BG, "axes.facecolor": BG, "savefig.facecolor": BG,
+                         "legend.frameon": False})
+    corse = [(r, n, c) for r, n, c in ((senza, "ammettenza", CA), (con, nome, CS)) if r is not None]
+    t, F = con["t"], con["F_DES"]
+    d = con["dist"]
+    varia_k = np.ptp(d["k"]) > 0.05 * np.mean(d["k"])
+
+    fig = plt.figure(figsize=(17, 10.5))
+    gs = fig.add_gridspec(4 if varia_k else 3, 3, width_ratios=[1, 1, 0.82], hspace=0.42, wspace=0.28,
+                          height_ratios=([0.55, 0.55] if varia_k else [0.7]) + [1.5, 1.0],
+                          left=0.06, right=0.985, top=0.86, bottom=0.07)
+    righe = list(range(4 if varia_k else 3))
+    def pulisci(a, griglia="y"):
+        for s in ("top", "right"):
+            a.spines[s].set_visible(False)
+        a.grid(True, axis=griglia, color=GRID, lw=0.8)
+        a.set_axisbelow(True)
+        a.tick_params(length=0)
+
+    # ---- cosa fa il paziente
+    ap = fig.add_subplot(gs[righe[0], :2])
+    ap.plot(d["td"], d["pelle"], color=INK, lw=1.2)
+    ap.set_ylabel("pelle [mm]")
+    ap.set_title("cosa fa il paziente sotto la sonda", loc="left", fontsize=11.5, color=MUTED)
+    pulisci(ap)
+    assi_t = [ap]
+    if varia_k:
+        ak = fig.add_subplot(gs[righe[1], :2], sharex=ap)
+        ak.plot(d["td"], d["k"], color=INK, lw=1.2)
+        ak.set_ylabel("rigidezza\n[N/m]")
+        pulisci(ak)
+        assi_t.append(ak)
+
+    # ---- la forza vera
+    af = fig.add_subplot(gs[righe[-2], :2], sharex=ap)
+    af.axhspan(F - 0.1, F + 0.1, color="#D9EBD9", lw=0, zorder=0, label="±0.1 N")
+    af.axhline(F, color=INK, lw=1, ls=(0, (5, 4)))
+    for r, n, c in corse:
+        af.plot(r["t"], r["fn"], color=c, lw=1.6 if c == CS else 1.0, zorder=3 if c == CS else 2,
+                label=f"{n}: errore RMS {1000 * r['e_rms']:.0f} mN")
+    lo = min(r["fn"].min() for r, _, _ in corse); hi = max(r["fn"].max() for r, _, _ in corse)
+    af.set_ylim(min(lo, F - 0.3) - 0.05, max(hi, F + 0.3) + 0.05)
+    af.set_ylabel("forza vera [N]")
+    af.set_title("forza della sonda sulla pelle (obiettivo 5 N)", loc="left", fontsize=11.5, color=MUTED)
+    af.legend(loc="upper left", ncol=3, fontsize=10.5, bbox_to_anchor=(0, 1.0))
+    pulisci(af)
+    assi_t.append(af)
+
+    # ---- dove e quando vince chi: errore RMS su 1 s
+    ae = fig.add_subplot(gs[righe[-1], :2], sharex=ap)
+    mob = {n: rms_mobile(r) for r, n, _ in corse}
+    if senza is not None:
+        ma, ms = mob["ammettenza"], mob[nome]
+        ae.fill_between(t, ms, ma, where=ms <= ma, color=CS, alpha=0.25, lw=0, label=f"{nome} meglio")
+        ae.fill_between(t, ms, ma, where=ms > ma, color=CA, alpha=0.35, lw=0, label="ammettenza meglio")
+        quota = 100 * np.mean(ms <= ma)
+    for r, n, c in corse:
+        ae.plot(t, mob[n], color=c, lw=1.6 if c == CS else 1.1)
+    ae.set_ylim(0, None)
+    ae.set_ylabel("errore RMS su 1 s\n[mN]")
+    ae.set_xlabel("tempo dall'inizio della scansione [s]")
+    tit = "dove e quando sbaglia di più chi" if senza is not None else "errore nel tempo"
+    if senza is not None:
+        tit += f": {nome} sbaglia meno per il {quota:.0f} % del tempo"
+        ae.legend(loc="upper left", ncol=2, fontsize=10.5)
+    ae.set_title(tit, loc="left", fontsize=11.5, color=MUTED)
+    ae.set_xlim(t[0], t[-1])
+    pulisci(ae)
+    assi_t.append(ae)
+    for a in assi_t[:-1]:
+        plt.setp(a.get_xticklabels(), visible=False)
+
+    # ---- i numeri: quattro misure, ammettenza contro SAC
+    gnum = gs[: len(righe) - 2, 2].subgridspec(2, 2, hspace=0.9 if varia_k else 1.1, wspace=0.18)
+    misure = [("errore RMS", lambda r: 1000 * r["e_rms"], " mN", True),
+              ("tempo entro ±0.1 N", lambda r: r["entro_01"], " %", False),
+              ("picco sopra 5 N", lambda r: 1000 * r["over"], " mN", True),
+              ("picco sotto 5 N", lambda r: 1000 * r["under"], " mN", True)]
+    for i, (tit_m, f, u, basso) in enumerate(misure):
+        am = fig.add_subplot(gnum[i // 2, i % 2])
+        v = [f(r) for r, _, _ in corse]
+        y = np.arange(len(corse))[::-1]
+        am.barh(y, v, 0.7, color=[c for _, _, c in corse])
+        for yi, vi in zip(y, v):
+            am.text(vi, yi, f" {vi:.0f}{u}", va="center", fontsize=10.5, color=INK)
+        am.set_yticks([]); am.set_xticks([])
+        am.set_xlim(0, max(v) * 1.6 if max(v) > 0 else 1)
+        am.set_ylim(-0.6, len(corse) - 0.4)
+        sotto_t = ""
+        if senza is not None and abs(v[1] - v[0]) > 1e-9:
+            vin = (v[1] < v[0]) if basso else (v[1] > v[0])
+            sotto_t = f"\n{nome} {'meglio' if vin else 'peggio'}"
+        am.set_title(tit_m + sotto_t, loc="left", fontsize=10.5, color=INK if i == 0 else MUTED)
+        for s_ in ("top", "right", "bottom"):
+            am.spines[s_].set_visible(False)
+        am.tick_params(length=0)
+
+    # ---- zoom sul momento peggiore dell'ammettenza (o del SAC se corre da solo)
+    rif = senza if senza is not None else con
+    e = np.abs(rif["F_DES"] - rif["fn"])
+    bordo = min(len(e) // 10, 500)
+    i = int(np.argmax(e[bordo:len(e) - bordo])) + bordo
+    larg = min(4.0, t[-1] - t[0])
+    t0 = float(np.clip(t[i] - 0.4 * larg, t[0], t[-1] - larg))
+    m = (t >= t0) & (t <= t0 + larg)
+    az = fig.add_subplot(gs[len(righe) - 2:, 2])
+    az.axhspan(F - 0.1, F + 0.1, color="#D9EBD9", lw=0, zorder=0)
+    az.axhline(F, color=INK, lw=1, ls=(0, (5, 4)))
+    for r, n, c in corse:
+        az.plot(r["t"][m], r["fn"][m], color=c, lw=2.2 if c == CS else 1.4, zorder=3 if c == CS else 2)
+    az.set_title(f"zoom sul momento peggiore ({t0:.1f}–{t0 + larg:.1f} s)", loc="left", fontsize=11.5, color=MUTED)
+    az.set_xlabel("tempo [s]")
+    az.set_ylabel("forza vera [N]")
+    pulisci(az)
+    af.axvspan(t0, t0 + larg, color="#C9C5BB", alpha=0.25, lw=0, zorder=0)
+
+    fig.suptitle(titolo, x=0.06, ha="left", y=0.975, fontsize=17, fontweight="bold", color=INK)
+    fig.text(0.06, 0.915, sottotitolo, ha="left", fontsize=12, color=MUTED)
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
 
 
 T5 = "out_sac/v5_1M_esame_s0/sac_ammettenza_v4.pt"
@@ -161,8 +294,10 @@ def main():
     if not a.solo_sac:
         print("senza SAC (ammettenza) ...", flush=True)
         senza = gioca(env, opzioni, None, a.viewer)
+        senza["dist"] = disturbo(env)
     print(f"con SAC ({nome_att}) ...", flush=True)
     con = gioca(env, opzioni, agent, a.viewer)
+    con["dist"] = disturbo(env)
 
     print(f"\npaziente K {a.k_ant:.0f}/{a.k_lat:.0f} N/m, ritardo {a.delay} ms, {cosa}, "
           f"V_CONTACT {env.v_contact * 100:.0f} cm/s, pesi {pesi}")
@@ -172,16 +307,23 @@ def main():
             print(f"{nome:12s}{r['ret']:10.1f}{r['e_rms']:11.4f}{r['over']:11.3f}{r['under']:11.3f}{r['entro_01']:10.1f}%")
     if senza is not None:
         print(f"e_rms: {100 * (1 - con['e_rms'] / senza['e_rms']):+.1f} % con il SAC (positivo = errore ridotto)")
-        print(f"azioni del SAC: a_B media {con['aB'].mean():+.2f} (B_d medio {con['Bd'].mean():.2f} contro {senza['Bd'].mean():.2f} Ns/m), "
-              f"F_add fra {con['F_add'].min():+.2f} e {con['F_add'].max():+.2f} N")
-        out = Path(a.out); out.mkdir(exist_ok=True)
-        serp = ("_serpentina" if a.serpentina else "") + (f"_{a.durata:.0f}s" if a.durata is not None else "")
-        quale = (a.scenario or a.evento or f"ev{a.events_seed}").replace(" ", "-")
-        path = out / f"prova_{nome_att}_k{a.k_ant:.0f}-{a.k_lat:.0f}_d{a.delay}_{quale}{serp}.png"
-        grafico(senza, con, f"{nome_att}: K {a.k_ant:.0f}/{a.k_lat:.0f} N/m, ritardo {a.delay} ms, {cosa}"
-                + (", serpentina" if a.serpentina else ""), path)
-        print(f"grafico: {path}")
-
+        quota = 100 * np.mean(rms_mobile(con) <= rms_mobile(senza))
+        print(f"{nome_att} sbaglia meno dell'ammettenza per il {quota:.0f} % del tempo (errore RMS su finestre di 1 s)")
+    out = Path(a.out); out.mkdir(exist_ok=True)
+    serp = ("_serpentina" if a.serpentina else "") + (f"_{a.durata:.0f}s" if a.durata is not None else "")
+    quale = (a.scenario or a.evento or f"ev{a.events_seed}").replace(" ", "-")
+    path = out / f"prova_{nome_att}_k{a.k_ant:.0f}-{a.k_lat:.0f}_d{a.delay}_{quale}{serp}{'_solo' if senza is None else ''}.png"
+    paz = a.paziente or next((n for n, kk in cs.PAZIENTI.items() if tuple(kk) == (a.k_ant, a.k_lat)), None)
+    chi = f"paziente {paz}" if paz else "paziente"
+    sotto = f"{chi} (K {a.k_ant:.0f}/{a.k_lat:.0f} N/m) · ritardo {a.delay} ms · " + ("serpentina" if a.serpentina else "diagonale")
+    if senza is not None:
+        d = 100 * (1 - con["e_rms"] / senza["e_rms"])
+        titolo = (f"{cosa[0].upper() + cosa[1:]}: errore RMS {1000 * senza['e_rms']:.0f} mN con l'ammettenza, "
+                  f"{1000 * con['e_rms']:.0f} mN con {nome_att} ({-d:+.0f} %)")
+    else:
+        titolo = f"{cosa[0].upper() + cosa[1:]}: errore RMS {1000 * con['e_rms']:.0f} mN con {nome_att}"
+    grafico(senza, con, nome_att, titolo, sotto, path)
+    print(f"grafico: {path}")
 
 if __name__ == "__main__":
     main()
