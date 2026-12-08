@@ -44,6 +44,21 @@ conseguenza.</p>
 <p>Nel progetto c'è un sensore di forza/coppia ATI Nano17 fra la flangia del Panda e la sonda, e sotto un anello di posizione di
 giunto rigido. È la configurazione dell'<b>ammettenza</b>: il controllore guarda l'errore di forza e decide come muovere la sonda.
 Il nome viene dall'elettrotecnica: l'ammettenza è l'inverso dell'impedenza, qui «forza in ingresso, movimento in uscita».</p>
+<h3>La prova che ci ha convinti: l'impedenza sul respiro</h3>
+<p>Prima dell'ammettenza il progetto aveva un controllore a impedenza (<code>demo_panda.py</code>): il robot si comporta come una
+molla di rigidezza $K_{rob}$ tesa verso un punto $p_{obj}$ un po' dentro la pelle. Lungo la normale, con p la punta e s la pelle:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">F = K_{rob}·(p_{obj} − p)</span></div><div class="cm"><b>il robot</b>: una molla verso il punto obiettivo</div></div>
+<div class="r"><div class="fx"><span class="m">F = K_t·(p − s)</span></div><div class="cm"><b>il tessuto</b>: un'altra molla, che parte dalla pelle</div></div>
+<div class="r fin"><div class="fx"><span class="m">F = K_s·(p_{obj} − s)        K_s = K_{rob}·K_t / (K_{rob} + K_t)</span></div><div class="cm"><b>due molle in serie</b>: la forza la decidono dove sta la pelle e quanto è rigida, non una forza scelta da noi</div></div>
+</div>
+<div class="prosa">
+<p><b>Misurato all'inizio del progetto</b> (sterno, molla del robot 600 N/m, rigidezza in serie circa 410 N/m): a pelle ferma la forza
+si fermava a 2.82 N, un numero che nessuno aveva scelto; col respiro andava da 2.78 a 3.92 N. Nella stessa prova l'ammettenza teneva
+4.99 ± 0.016 N. È la ragione d'essere di tutto <code>admittance_control.py</code>: con l'impedenza la forza la decide il paziente,
+con l'ammettenza a integratore la decide $F_{des}$. Lo stesso conto tornerà in A3, quando si vedrà perché la molla virtuale va
+spenta.</p>
 </div>
 <p class="ponte"><b>Quindi.</b> L'ammettenza trasforma l'errore di forza in un movimento. Prima di scrivere la sua equazione conviene
 vedere dove va a finire quel movimento: la catena che lo porta fino alle coppie dei motori.</p>
@@ -109,12 +124,51 @@ deve solo correggere gli scarti. Ed è rigido: in contatto $|q_{ref} − q|$ res
 <p><b>La conseguenza che conta.</b> Il robot esegue la velocità chiesta, con un ritardo piccolo rispetto a quello che interessa
 all'ammettenza. Per studiare l'ammettenza (A3–A6) si può quindi pensare che <b>la velocità chiesta sia la velocità ottenuta</b>, e
 guardare solo l'asse della normale.</p>
+<h3>Che cosa si è imparato sui blocchi 5 e 6</h3>
+<p>Sono dettagli di codice che sembrano innocui e invece decidono la forza. Misurati durante lo studio, sullo sterno, con la
+configurazione di allora:</p>
+<ul>
+<li><b>$q_{ref}$ è un integratore, e serve.</b> Per spingere 5 N il PD ha bisogno di un errore $q_{ref} − q$ abbastanza grande, e
+quell'errore lo costruisce l'accumulo delle velocità. Con un riferimento senza memoria ($q_{ref} = q + q̇·dt$) la forza si fermava a
+2.38 N invece di 5.</li>
+<li><b>L'anti-windup di 0.08 rad è anche un limite di forza.</b> Con 0.002 rad la coppia massima del PD scendeva a 1.2 Nm sui giunti
+grandi, e la forza a regime a 4.72 N: il limite sull'errore è un limite sulla coppia, quindi sulla spinta.</li>
+<li><b>Il termine D usa la velocità comandata.</b> Con $K_v·(q̇_{cmd} − q̇)$ smorza solo l'errore di velocità. Con $K_v·(0 − q̇)$
+frenava ogni movimento: i giunti restavano indietro, l'anello di forza vedeva un sistema lento e in scansione la forza oscillava di
+±0.34 N invece di ±0.036.</li>
+<li><b>Il nullspace costa qualche millinewton.</b> Il richiamo alla postura spinge la punta con una piccola velocità costante;
+l'ammettenza la compensa con $v_{in}$ ≈ 0.24 mm/s, e per comandarla serve un errore $e_F = B_d·v$ ≈ 4 mN. L'integratore dà errore
+zero solo se nient'altro muove la punta a velocità costante.</li>
+<li><b>L'anello interno è più lento di quello esterno.</b> I giunti hanno una banda di 20–45 rad/s, l'anello di forza attraversa
+intorno a $K_t/B_d$, 60–80 rad/s (A6): il contrario della regola dei controlli in cascata. Va bene lo stesso perché il robot esegue la velocità
+chiesta con un ritardo di pochi millisecondi, ma è uno dei motivi per cui i conti di A4 sono un punto di partenza e non la realtà.</li>
+</ul>
 </div>
 <div class="box"><p><b>Il mondo simulato, in due righe.</b> Il tessuto è un contatto di Hunt-Crossley,
 $F = k·δ^{1.5}·(1 + 1.5·α·δ̇)$: la rigidezza cresce con la penetrazione e c'è un suo smorzamento. k è scelto perché a 8 mm di
 penetrazione la pendenza dF/dδ valga $k_{eq}$, la rigidezza «del paziente» (quella delle tabelle). Il sensore aggiunge rumore
 (deviazione standard 6.25 mN, la risoluzione della calibrazione SI-25-0.25) e un ritardo, una coda di campioni. Il controllore
 vede solo la forza <b>misurata</b>; la forza <b>vera</b> è quella del tessuto.</p></div>
+<div class="prosa">
+<h3>Il sensore al polso: che cosa misura davvero</h3>
+<p>Il sensore sta fra la flangia e la sonda, a 15 cm dalla punta. Non misura «la forza del tessuto»: misura la forza che la flangia fa
+sulla sonda. Ne vengono tre conseguenze, scoperte strada facendo:</p>
+<ul>
+<li><b>La tara è obbligatoria.</b> La sonda pesa 0.30 kg: a riposo il sensore legge −2.94 N. Senza tara il controllore spinge finché
+la lettura arriva a 5, e la forza vera diventa 5 + 2.94 = 7.93 N (misurato).</li>
+<li><b>Vede l'inerzia della sonda.</b> Quando la sonda frena, una parte della forza serve a frenarla: la lettura vale la forza vera
+meno $m·a$. All'urto, con il codice di oggi, la forza misurata sta sotto la vera (inerzia più un po' di ritardo) fino a 93 mN con <code>V_CONTACT</code> = 2 cm/s, 219
+mN con 4 e 389 mN con 6: più si arriva veloci, più forte si frena.</li>
+<li><b>La coppia è vicina alla portata.</b> Sui fianchi la pelle è inclinata di circa 18° e la sonda resta verticale: la forza ha una
+componente laterale di 1.55 N che, con 15 cm di leva, dà 0.235 Nm sul sensore, su una portata di 0.25 Nm (massimo misurato 0.2475).
+Durante una tosse di prova il sensore saturava in coppia per 124 ms. Nel modello un asse saturo viene solo tagliato; su un sensore
+vero, di solito, nessuna lettura è più affidabile. Il rimedio migliore è tenere la sonda perpendicolare alla pelle.</li>
+</ul>
+<p><b>Le ipotesi solo simulative.</b> Il controllore conosce esattamente la superficie della pelle, la sua normale e quindi la
+distanza d; il robot è un modello perfetto, senza vibrazioni dei motori. Sul robot vero n verrebbe dalla direzione della forza
+misurata o da una telecamera, d da una telecamera o da nessuno (basta il cancello in forza di A7). La rigidezza invece non la conosce
+nemmeno qui: usa una stima unica (A4).</p>
+</div>
 <p class="ponte"><b>Quindi.</b> Tutto quello che l'ammettenza deve produrre è un numero, $v_{in}$, la velocità verso la pelle: il resto
 della catena lo esegue. Resta da scrivere l'equazione che lo calcola.</p>
 </section>
@@ -159,6 +213,37 @@ costruisce l'equazione in tre mosse.</p>
 <div class="r fin"><div class="fx"><span class="m">K_d > 0  ⟹  e_F = −K_d·e_{in} ≠ 0</span></div><div class="cm"><b>con la molla</b>: la molla tira verso un punto e la forza resta sbagliata di quanto tira</div></div>
 </div>
 <div class="prosa">
+<p><b>Perché non basta una molla piccola.</b> Il punto del planner è una <b>posizione</b>: 8 mm sotto la pelle <i>a riposo</i>,
+fissata prima di toccare. Ma il sistema varia nel tempo. Il respiro alza e abbassa la pelle, un sussulto la sposta di millimetri in un
+quarto di secondo, il paziente si assesta e cambia quota per sempre. La posizione giusta adesso è sbagliata fra un secondo: <b>non è
+una posizione che si possa mantenere</b>. Con la molla accesa la sonda verrebbe tirata verso un punto fisso nello spazio, e la forza
+seguirebbe la pelle:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">F = F_{des} + K_d·e_{in}</span></div><div class="cm"><b>a regime, con la molla</b>: $e_{in}$ è la distanza dal punto del planner, e cambia ogni volta che la pelle si muove</div></div>
+<div class="r fin"><div class="fx"><span class="m">ΔF = K_d·K_t / (K_d + K_t) · Δs</span></div><div class="cm"><b>se la pelle si sposta di Δs</b>, molla virtuale e tessuto se lo dividono come due molle in serie: è l'impedenza di A1, rientrata dalla finestra</div></div>
+</div>
+<div class="prosa">
+<p>Con $K_d = 0$ il termine sparisce: dovunque vada la pelle, l'integratore rimette 5 N. Misurato con il codice di oggi (750 N/m,
+ritardo 4 ms, sonda ferma, molla lasciata accesa dopo il contatto):</p>
+</div>
+<div class="tabw"><table class="tab">
+<thead><tr><th class="n">$K_d$ a contatto [N/m]</th><th class="n">respiro, 1.4 mm picco-picco: errore rms</th><th class="n">sussulto di 6 mm: errore massimo</th><th class="n">il paziente si sposta di 3 mm: errore che resta</th></tr></thead>
+<tbody>
+<tr><td class="n"><b>0</b></td><td class="n"><b>12 mN</b></td><td class="n"><b>167 mN</b></td><td class="n"><b>−9 mN</b>: torna a zero</td></tr>
+<tr><td class="n">30</td><td class="n">38 mN</td><td class="n">238 mN</td><td class="n">−114 mN</td></tr>
+<tr><td class="n">100</td><td class="n">99 mN</td><td class="n">479 mN</td><td class="n">−331 mN</td></tr>
+<tr><td class="n">300</td><td class="n">231 mN</td><td class="n">1138 mN</td><td class="n">−795 mN</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p>L'ultima colonna è la più chiara. Con la molla l'errore dopo lo spostamento <b>non va più via</b>: per 300 N/m le molle in serie
+danno 300·810/(300 + 810)·3 mm ≈ 0.66 N (810 N/m è la pendenza del tessuto a 5 N), e il misurato è 0.59 N in più rispetto a prima
+dello spostamento. Anche 30 N/m, un decimo della molla che c'è a 2 cm dalla pelle, lasciano più di 0.1 N di errore permanente. Per
+questo $K_d$ deve essere <b>esattamente</b> zero, non piccola: a contatto l'unica cosa giusta che si conosce è la forza; la posizione
+giusta la trova l'integratore, istante per istante.</p>
+<p><b>E perché allora il punto sta 8 mm dentro la pelle?</b> Serve solo per arrivarci. Se puntasse alla pelle, la forza della molla
+andrebbe a zero proprio sulla pelle e la sonda si fermerebbe prima di toccare; puntando dentro, la molla spinge finché non si
+spegne. E se il contatto si perdesse, la molla tornerebbe e riporterebbe giù la sonda: un ripiego sensato.</p>
 <p>Con $K_d = 0$ la posizione della sonda è l'integrale della velocità, e la velocità a regime è proporzionale all'errore: la posizione
 <b>accumula</b> l'errore di forza finché non è zero. Per questo si chiama ammettenza a <b>integratore puro</b>: è il termine integrale
 di un PID, che toglie l'errore a regime, come α nel SAC (parte B, passo 11).</p>
@@ -221,10 +306,30 @@ rigidezza vera non è nota.</p>
 <tr><td>attivato</td><td class="n">1410</td><td class="n">168</td><td class="n">0.73</td><td>veloce, un piccolo rimbalzo</td></tr>
 <tr><td>contratto</td><td class="n">1900</td><td class="n">195</td><td class="n">0.63</td><td>veloce, oscilla di più</td></tr>
 </tbody></table></div>
+<div class="prosa">
+<h3>Una stima sola, non la mappa</h3>
+<p>All'inizio il controllore ricalcolava $B_d$ in ogni punto, dalla mappa di rigidezza del paziente simulato, $k_{eq}(x, y)$: lo
+smorzamento era critico dappertutto. Funzionava, ma barava: la mappa è una cosa che il robot vero non ha. Si è passati a una stima
+unica e fissa, <code>K_HAT</code>, e si è accettato che ζ cambi da paziente a paziente. Due cose rendono la scelta meno grave di
+quanto sembri:</p>
+<ul>
+<li><b>la radice comprime.</b> La rigidezza va da 240 a 2200 N/m (×9), lo smorzamento critico da 6.9 a 21 Ns/m (solo ×3);</li>
+<li><b>come si sceglie la rigidezza conta poco.</b> Nelle prove dello studio, usare la pendenza vera del tessuto al punto di lavoro
+invece della rigidezza «secante» cambiava il picco all'urto di 0.03 N e il regime per niente.</li>
+</ul>
+<p>Quello che si perde è proprio quello che A6 misura: dove sta, per <i>questo</i> paziente, il limite di stabilità. È uno dei due
+motivi del SAC (A8).</p>
+</div>
 <div class="box"><p><b>Due approssimazioni.</b> Il tessuto di Hunt-Crossley non è una molla lineare: la pendenza cresce con la
 penetrazione, e a 5 N vale circa 810 N/m quando $k_{eq}$ = 750. E ha un suo smorzamento, circa 11 Ns/m a 5 N, che si somma a
 $B_d$: il sistema vero è più smorzato della tabella. La tendenza resta quella: più il paziente è rigido, più l'anello è veloce e
 meno è smorzato.</p></div>
+<div class="prosa">
+<p><b>Perché in simulazione non è davvero critico.</b> All'urto la forza fa un'oscillazione smorzata, non la salita pulita di un
+sistema critico. Cadono tre ipotesi del conto: il robot non esegue $v_{in}$ all'istante (l'anello di giunto è più lento, A2); la
+forza misurata non è quella vera (ritardo e inerzia della sonda, A2); il tessuto non è lineare. $B_d = 2·√(M_d·K̂)$ è un buon punto di
+partenza; il comportamento sugli scalini lo decide la cascata robot + sensore.</p>
+</div>
 <p class="ponte"><b>Quindi.</b> $B_d$ è tarato su una rigidezza sola, e con la pelle ferma l'errore va a zero per tutti. Ma la pelle
 non sta ferma: bisogna vedere quanto si sbaglia quando si muove.</p>
 </section>
@@ -269,6 +374,20 @@ si ritrae più veloce (un sussulto, un paziente che si tira indietro, la tosse),
 l'errore non è più $B_d·ż$, è molto di più. A 2 cm/s il limite era attivo per poco tempo ma faceva quasi tutto l'errore: per questo il
 SAC lavora con 4 cm/s.</li>
 </ol>
+<h3>Il limite di velocità è una scelta di sicurezza</h3>
+<p><code>V_CONTACT</code> ha avuto una storia, e ogni passo è venuto da una misura:</p>
+<ul>
+<li><b>6 cm/s</b> all'inizio. All'urto la forza saliva a 5.63 N: il salto del limite da 2 a 6 cm/s, appena la forza supera 2 N, è
+la causa principale dell'overshoot (A7).</li>
+<li><b>2 cm/s</b> per togliere quel salto: picco a 5.03 N. Ma nei sussulti la forza scendeva fino a 0.75 N sotto i 5 N con
+<b>qualunque</b> B: quando la pelle si ritrae in fretta la sonda non la segue più veloce di così. Con 5 cm/s il picco sotto scendeva a
+0.28 N. Nei primi training del SAC, a 2 cm/s il limite era attivo solo l'1.4 % del tempo, ma faceva quasi tutto l'errore.</li>
+<li><b>L'idea di aggirarlo</b>: sommare $F_{add}$ dopo il limite invece che prima. Provata con l'oracolo funzionava, ma la sonda
+arrivava a 5.2 cm/s: era come alzare <code>V_CONTACT</code> senza dirlo, e con B ×0.8 un newton fuori dal limite vale 10 cm/s a
+regime. Il limite non sarebbe stato più garantito.</li>
+<li><b>4 cm/s</b>, la scelta finale per il SAC: un limite esplicito, più alto, che $F_{add}$ rispetta sempre.</li>
+</ul>
+<p>È un parametro di sicurezza: quanto veloce la sonda può andare verso il paziente. Si decide con il prof, non lo impara il SAC.</p>
 </div>
 <p class="ponte"><b>Quindi.</b> Conviene abbassare B sempre? No: B è anche quello che frena l'anello quando la forza arriva in
 ritardo.</p>
@@ -311,6 +430,43 @@ finché l'errore non esplode.</p>
 margine sul ritardo. <b>B grande</b>: il contrario. $B_{nom}$ è una scelta sola per tutti i pazienti e tutti i momenti: per un
 paziente morbido e calmo servirebbe meno B, per uno rigido con un ritardo grande ne servirebbe di più. Con i ritardi del training
 (fino a 7 ms) il margine c'è sempre, anche a 2200 N/m con B ×0.8 (12 ms).</p>
+<h3>Senza ritardo non ci sarebbe compromesso</h3>
+<p>Il conto che ha fatto nascere l'idea del SAC. Con il tessuto linearizzato a 5 N (molla $K_t$ e il suo smorzamento c, circa 11 Ns/m),
+l'anello ha questa equazione caratteristica:</p>
+</div>
+<div class="der">
+<div class="r"><div class="fx"><span class="m">M_d·s^2 + B_d·s + (K_t + c·s)·e^{−s·τ} = 0</span></div><div class="cm"><b>con il ritardo τ</b>: la forza del tessuto arriva τ secondi dopo</div></div>
+<div class="r"><div class="fx"><span class="m">M_d·s^2 + (B_d + c)·s + K_t = 0</span></div><div class="cm"><b>con τ = 0</b>: un polinomio di secondo grado con i coefficienti tutti positivi, stabile per qualunque $B_d$ ≥ 0 (Routh-Hurwitz)</div></div>
+<div class="r fin"><div class="fx"><span class="m">τ > 0  ⟹  B_d > B_{min}(τ, K_t)</span></div><div class="cm"><b>con il ritardo</b> c'è un B minimo, sotto il quale l'anello oscilla; cresce con il ritardo e con la rigidezza</div></div>
+</div>
+<div class="prosa">
+<p><b>La figura da avere in testa</b>: errore di forza in funzione di B. Una <b>retta che sale</b>, l'errore $B_d·ż$ dell'inseguimento
+(A5); un <b>muro</b> a sinistra, $B_{min}$, oltre il quale l'anello oscilla. L'ottimo sta appena a destra del muro, e il muro si sposta
+a destra quando crescono il ritardo o la rigidezza. Senza ritardo il muro non c'è, e il B migliore è sempre il più piccolo. Un B fisso
+deve stare a destra del muro <b>peggiore</b>, quindi sui pazienti morbidi insegue peggio del necessario.</p>
+<p><b>Una conseguenza per la reward</b>, misurata nel piano del SAC: fino a 10 ms di ritardo «meno B, meno errore» vale sempre, e un
+agente premiato solo sull'errore imparerebbe a tenere B al minimo, una costante che non richiede una rete. Le cose interessanti per
+B succedono vicino al muro; per questo nel training il ritardo è randomizzato e la reward punisce anche le oscillazioni.</p>
+<h3>Perché M<sub>d</sub> = 0.05 kg</h3>
+<p>La massa virtuale è la terza manopola, quella che non si gira mai. $B_{nom} = 2·√(M_d·K̂)$, quindi B cresce come $√M_d$, e con lui
+sia l'errore sia il margine. Misurato con il codice di oggi (750 N/m, sonda ferma, respiro di default, <code>V_CONTACT</code> 4 cm/s):</p>
+</div>
+<div class="tabw"><table class="tab">
+<thead><tr><th class="n">$M_d$ [kg]</th><th class="n">$B_{nom}$ [Ns/m]</th><th class="n">errore rms col respiro, 4 ms</th><th class="n">ritardo massimo ancora stabile</th><th class="n">picco all'urto</th></tr></thead>
+<tbody>
+<tr><td class="n">0.01</td><td class="n">5.48</td><td class="n">6.5 mN</td><td class="n">4 ms</td><td class="n">5.28 N</td></tr>
+<tr><td class="n"><b>0.05</b></td><td class="n"><b>12.25</b></td><td class="n"><b>12.2 mN</b></td><td class="n"><b>30 ms</b></td><td class="n"><b>5.22 N</b></td></tr>
+<tr><td class="n">0.2</td><td class="n">24.49</td><td class="n">23.0 mN</td><td class="n">40 ms</td><td class="n">5.07 N</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<ul>
+<li><b>L'errore va come √M.</b> Quadruplicare la massa raddoppia B e raddoppia l'errore: 6.5, 12.2, 23.0 mN.</li>
+<li><b>Il margine cresce con M</b>, perché una massa più grande abbassa la banda dell'anello, e a frequenze più basse lo stesso ritardo
+costa meno fase. Con 0.01 kg l'anello regge solo 4 ms (a 5 ms l'errore sale già a 26 mN): i ritardi del training arrivano a 7 ms.</li>
+<li><b>Il rumore è uscito dal compromesso.</b> Con il vecchio modello di sensore (0.15 N di rumore) una massa grande serviva anche a
+filtrare; con l'ATI (6.25 mN) a pelle ferma la forza vera oscilla di circa 1 mN qualunque sia M.</li>
+</ul>
+<p>0.05 kg sta nel mezzo: metà dell'errore di 0.2 kg, e un margine (30 ms) quattro volte più grande del ritardo massimo del training.</p>
 </div>
 <p class="ponte"><b>Quindi.</b> L'anello regge i ritardi del training su tutti i pazienti. Resta da dire come ci si arriva, al
 contatto: la parte prima dell'ammettenza pura.</p>
@@ -339,6 +495,14 @@ $v = (K_d/B_d)·e_{in}$, un anello di posizione con guadagno $K_d/B_d$.</p>
 niente scalini né nella molla né nella forza virtuale. In più c'è un <b>cancello in forza</b>: se la forza misurata supera 0.5 N la
 molla comincia a spegnersi, sopra 2 N è spenta. La distanza d viene dal modello della pelle; se fosse sbagliata, la forza dice
 comunque «sto toccando».</p>
+<p><b>Perché tanta liscezza.</b> La forza della molla, $K_d·e_{in}$, entra direttamente nell'equazione dell'ammettenza. Uno scalino in
+$K_d$ sarebbe uno scalino di forza virtuale, cioè un salto di accelerazione della massa virtuale e un colpo nel comando di velocità.
+Con il min-jerk la molla si spegne senza che l'ammettenza se ne accorga.</p>
+<p><b>Le soglie del cancello.</b> 0.5 N deve stare ben sopra quello che il sensore legge in aria, altrimenti il rumore spegnerebbe la
+molla prima del contatto. Con il vecchio modello di sensore (0.15 N di rumore) era a 3.3 deviazioni standard, al limite; con l'ATI è a
+80. In aria però il sensore vede anche l'inerzia della sonda che scende, qualche decina di millinewton: per questo non si scende molto
+sotto. E 2 N ha un <b>triplo ruolo</b>: spegne del tutto la molla, fa passare il limite di velocità a <code>V_CONTACT</code> e fa partire
+il timer della scansione.</p>
 <h3>La forza obiettivo che si accende</h3>
 </div>
 <div class="f"><span class="m">F_{des,eff} = ρ·F_{des}        ρ = max(1 − s_b(d), 1 − cancello(F_{meas}))</span>
@@ -349,6 +513,22 @@ la molla comanda e la forza voluta è zero; a contatto la molla è zero e la for
 <h3>Le velocità</h3>
 <p>Verso la pelle: fino a 10 cm/s lontano, 2 cm/s negli ultimi 20 mm (toccare piano, con un urto piccolo), <code>V_CONTACT</code> a
 contatto. All'indietro fino a 10 cm/s. Il limite si applica con l'anti-windup di A3.</p>
+<h3>L'unico scalino: l'urto</h3>
+<p>Tutto lo schedule è liscio tranne un punto: quando la forza misurata supera 2 N il limite passa da 2 cm/s a <code>V_CONTACT</code>
+in un passo. In quell'istante l'errore è circa 3 N e l'ammettenza vorrebbe 3/12.25 ≈ 24 cm/s: $v_{in}$ sale subito al nuovo limite, e
+la sonda arriva sui 5 N troppo veloce. Misurato con il codice di oggi (750 N/m, ritardo 1 ms):</p>
+</div>
+<div class="tabw"><table class="tab">
+<thead><tr><th class="n"><code>V_CONTACT</code></th><th class="n">picco della forza vera</th><th class="n">la misurata sotto la vera (inerzia della sonda, più un po' di ritardo)</th></tr></thead>
+<tbody>
+<tr><td class="n">2 cm/s: nessun salto</td><td class="n">5.05 N</td><td class="n">fino a 93 mN</td></tr>
+<tr><td class="n">4 cm/s: il SAC</td><td class="n">5.18 N</td><td class="n">fino a 219 mN</td></tr>
+<tr><td class="n">6 cm/s: il valore di partenza</td><td class="n">5.42 N</td><td class="n">fino a 389 mN</td></tr>
+</tbody></table></div>
+<div class="prosa">
+<p>Per questo il default dell'ammettenza è 2 cm/s, uguale alla velocità di avvicinamento: niente salto, niente overshoot. Nel SAC il
+salto a 4 cm/s costa 0.18 N all'urto, ma l'urto avviene prima dell'episodio, che comincia con la scansione; in cambio la sonda segue
+i sussulti (A5).</p>
 <h3>L'avvio della scansione</h3>
 <p>Due secondi dopo il primo contatto (forza misurata oltre 2 N) parte il clock della traiettoria: segmenti con profilo min-jerk,
 velocità media 1.5 cm/s. Il clock si ferma se la forza misurata scende sotto 1 N, per non trascinare la sonda in aria. Nel training
@@ -384,6 +564,27 @@ recenti.</li>
 <li><b>I limiti sono stretti di proposito.</b> Con ±20 % l'anello resta dentro i margini misurati in A6 (a 2200 N/m con B ×0.8 il
 margine è 12 ms, contro i 7 ms massimi del training). F<sub>add</sub> entra <i>prima</i> del limite di velocità, quindi
 <code>V_CONTACT</code> vale sempre.</li>
+</ul>
+<h3>Come si è arrivati a queste due manopole</h3>
+<p>Il piano del SAC partiva da una frase: <b>non conosciamo la rigidezza punto per punto</b> (usiamo una stima unica, A4), e <b>nel reale
+c'è un ritardo</b> fra la forza e il motore (A6). Il ritardo crea un muro per lo smorzamento; la rigidezza ignota nasconde dove sta.
+Da lì le scelte:</p>
+<ul>
+<li><b>Due canali con due tempi diversi.</b> B dice dove mettersi rispetto al muro: è una grandezza lenta, cambia con il paziente e
+con la zona. $F_{add}$ anticipa la pelle: è veloce, segue il respiro. E il respiro, essendo quasi periodico, si può prevedere invece
+che inseguire, anche se la forza arriva in ritardo.</li>
+<li><b>Il range di B.</b> Il primo piano era $B_{nom}·2^{a_B}$, da ×0.5 a ×2. Il codice del prof prevedeva già ±20 %, e si è tenuto
+quello: all'inizio del training la policy è quasi casuale, e il range è anche quanto l'agente può spostare l'anello lontano dal B
+collaudato. Dentro ±20 % i margini di A6 bastano per tutti i ritardi del training.</li>
+<li><b>Il range di F<sub>add</sub>.</b> L'oracolo $B_d·ż$ chiedeva ±0.13 N con il respiro e fino a circa 0.5 N nel sussulto peggiore
+(10 mm in 0.15 s, 40 mm/s di picco): 1 N basta. Si è provato anche ±2 N, e non batteva il B costante; si è tornati a 1 N.</li>
+<li><b>$F_{add}$ deve avere media nulla.</b> A regime l'integratore si ferma quando $e_F + F_{add} = 0$, cioè
+$F_{meas} = F_{des} + F_{add}$: una F<sub>add</sub> costante sposterebbe la forza sul paziente. È un canale di <b>anticipo</b>, non di offset, e la reward
+sull'errore lo punisce da sola.</li>
+<li><b>$F_{add}$ non risolve i sussulti veloci.</b> Anche con l'oracolo, dove la pelle scappa più in fretta di <code>V_CONTACT</code>
+comanda il limite (A5). Entra prima del limite apposta: la sicurezza resta.</li>
+<li><b>Niente scalini.</b> L'agente decide ogni 10 ms; una F<sub>add</sub> a gradini sarebbe un colpo ogni 10 ms. Per questo ci
+arriva a rampa dentro i 10 ms, e la reward punisce i cambi bruschi dell'azione.</li>
 </ul>
 <p><b>Quanto vale.</b> Nel confronto finale (solo addome: 4 pazienti, ritardi 2, 4 e 6 ms) abbassare B per tutti, B ×0.8, toglie il
 9 % dell'errore sugli eventi d'esame; l'actor t5, che gira le due manopole passo per passo, il 34 %. Come si allena è la parte B.</p>
