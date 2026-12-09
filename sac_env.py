@@ -9,7 +9,7 @@ Reward (sulla forza VERA): meno la somma pesata di errore, sovrappressione, osci
 perdita di contatto.
 V_CONTACT e' la stessa per tutto un training: 0.04 m/s (si cambia qui sotto; a 0.02 m/s il clamp fa da collo di bottiglia).
 Non e' la velocita' lungo la diagonale: e' il limite della velocita' lungo la normale (verso la pelle) quando c'e' contatto.
-Lo scrivi tu, un livello alla volta (dal 3 al 6), seguendo studio_sac/guida.html. Verifica: ./studio_sac/verifica 3 ... 6.
+
 """
 from collections import deque
 
