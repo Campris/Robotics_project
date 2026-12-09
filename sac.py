@@ -1,7 +1,6 @@
 """
 SAC (Soft Actor-Critic) con twin critic, reti target con soft update e temperatura alpha automatica.
-Sul modello di CleanRL sac_continuous_action.py e di Spinning Up. Nomi come nella Scuola del SAC.
-Lo scrivi tu, un livello alla volta (dall'8 al 14), seguendo studio_sac/guida.html. Verifica: ./studio_sac/verifica 8 ... 14.
+
 """
 import copy
 
